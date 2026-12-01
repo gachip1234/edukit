@@ -606,7 +606,11 @@ export function moveSelection(
         return { ...el, tableOffset: { x: graph.table.left - el.ox + dx, y: graph.table.top - el.oy + dy } };
       }
       if (!graph.formula) return el;
-      return { ...el, formulaOffset: { x: graph.formula.x - el.ox + dx, y: graph.formula.y - el.oy + dy } };
+      return {
+        ...el,
+        formulaOffset: { x: graph.formula.x - el.ox + dx, y: graph.formula.y - el.oy + dy },
+        formulaAuto: undefined,
+      };
     });
   }
   const shapeIds = ids.filter((id) => !id.startsWith('label-'));

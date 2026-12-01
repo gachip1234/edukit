@@ -8,6 +8,7 @@ import { cleanExpression, compileExpression, expressionToLatex, functionLatex } 
 import { formatValue, parseTableXs, tableRows } from '../utils/valueTable';
 import { GRAPH_LIMIT } from '../utils/functionGraph';
 import { MathInput } from './MathInput';
+import { isTouch } from '../utils/device';
 
 interface FunctionDialogProps {
   /** Đồ thị đang sửa (bỏ trống khi dựng mới) */
@@ -55,10 +56,15 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({
   const [keyboard, setKeyboard] = useState(0);
   useEffect(() => {
     // Bàn phím ảo chỉ có sau khi ô công thức được nạp
+    let height = 0;
     const update = () => {
-      setKeyboard(window.mathVirtualKeyboard?.boundingRect.height ?? 0);
-      // Màn hình thấp (xoay ngang): cuộn để ô công thức vẫn nằm trong phần còn thấy được
-      requestAnimationFrame(() => form.current?.querySelector('math-field')?.scrollIntoView({ block: 'nearest' }));
+      const next = window.mathVirtualKeyboard?.boundingRect.height ?? 0;
+      // Vừa mở trên màn hình thấp (xoay ngang): cuộn để ô công thức nằm trong phần còn thấy được
+      if (next && !height) {
+        requestAnimationFrame(() => form.current?.querySelector('math-field')?.scrollIntoView({ block: 'nearest' }));
+      }
+      height = next;
+      setKeyboard(next);
     };
     let target: Window['mathVirtualKeyboard'] | undefined;
     const timer = window.setInterval(() => {
@@ -72,6 +78,15 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({
       target?.removeEventListener('geometrychange', update);
     };
   }, []);
+
+  /** Điểm bắt đầu chạm, để nhận ra thao tác vuốt */
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  /** Điện thoại: chạm hoặc vuốt ngoài ô công thức thì ẩn bàn phím toán */
+  const dismissKeyboard = (target: EventTarget) => {
+    const keyboard = window.mathVirtualKeyboard;
+    if (!isTouch() || !keyboard?.visible || (target as Element).closest('[data-math-input]')) return;
+    keyboard.hide();
+  };
 
   const a = parseBound(from);
   const b = parseBound(to);
@@ -142,6 +157,16 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({
       style={keyboard ? { paddingBottom: keyboard + 8 } : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
+      }}
+      // Xử lý lúc thao tác đã xong để hộp thoại không dịch chuyển dưới ngón tay
+      onClick={(e) => dismissKeyboard(e.target)}
+      onTouchStart={(e) => {
+        touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }}
+      onTouchEnd={(e) => {
+        const start = touch.current;
+        const end = e.changedTouches[0];
+        if (start && Math.hypot(end.clientX - start.x, end.clientY - start.y) > 10) dismissKeyboard(e.target);
       }}
     >
       <form ref={form} onSubmit={submit} className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">

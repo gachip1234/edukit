@@ -352,7 +352,23 @@ export const App: React.FC = () => {
       }
       return el;
     });
-    updateElementsWithHistory(newElements);
+    // Bật lại công thức hoặc "đặt lại vị trí": xếp công thức vào chỗ trống
+    const relayout =
+      ("showFormula" in updated && updated.showFormula) ||
+      ("formulaOffset" in updated && !updated.formulaOffset);
+    updateElementsWithHistory(
+      relayout
+        ? keepFormulaVisible(
+            newElements.map((el) =>
+              el.type === "function" && owners.includes(el.id)
+                ? { ...el, formulaOffset: undefined, formulaAuto: undefined }
+                : el,
+            ),
+            owners,
+            visibleRight(),
+          )
+        : newElements,
+    );
   };
 
   // Delete selected elements
@@ -850,11 +866,17 @@ export const App: React.FC = () => {
     const editing = functionDialog?.element;
     if (editing) {
       const { color, ...rest } = params;
+      // Đổi hàm số hoặc mới bật công thức thì xếp lại chỗ cho công thức
+      const moved = rest.expr !== editing.expr || (rest.showFormula && !editing.showFormula);
       const updated = elements.map((el) =>
-        el.id === editing.id ? ({ ...el, ...rest, stroke: color } as GeoElement) : el,
+        el.id === editing.id
+          ? ({ ...el, ...rest, stroke: color, ...(moved && { formulaOffset: undefined, formulaAuto: undefined }) } as GeoElement)
+          : el,
       );
       // Khoảng trục Oy là của cả hệ trục: đặt hoặc xóa cho mọi đồ thị chung gốc
-      updateElementsWithHistory(setAxisRange(updated, editing.id, range));
+      updateElementsWithHistory(
+        keepFormulaVisible(setAxisRange(updated, editing.id, range), moved ? [editing.id] : [], visibleRight()),
+      );
     } else {
       const stage = stageRef.current;
       const width = (stage ? stage.width() : window.innerWidth) / zoom;

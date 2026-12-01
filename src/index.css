@@ -233,3 +233,10 @@ h1, h2, h3 {
 math-field::part(menu-toggle) {
   display: none;
 }
+
+/* Điện thoại đã có nút "Mở bàn phím" riêng dưới ô công thức */
+@media (pointer: coarse) {
+  math-field::part(virtual-keyboard-toggle) {
+    display: none;
+  }
+}

@@ -3,11 +3,12 @@
  * Bên ngoài vẫn trao đổi bằng biểu thức chữ (vd (2/3)x^2) mà `expression.ts` đọc được.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Delete } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Delete, Keyboard } from 'lucide-react';
 import katex from 'katex';
 import type { MathfieldElement } from 'mathlive';
 import { cleanExpression, expressionToLatex } from '../utils/expression';
 import { latexToExpression } from '../utils/latexToExpression';
+import { isTouch } from '../utils/device';
 
 interface MathInputProps {
   value: string;
@@ -57,7 +58,7 @@ const KEYBOARD = [
   {
     label: 'Hàm số',
     rows: [
-      ['x', '[separator-5]', '7', '8', '9', key('\\frac{a}{b}', '\\frac{#@}{#?}'), '[separator-5]', key('x^2', '#@^2'), key('x^n', '#@^{#?}')],
+      ['[hide-keyboard]', 'x', '[separator-5]', '7', '8', '9', key('\\frac{a}{b}', '\\frac{#@}{#?}'), '[separator-5]', key('x^2', '#@^2'), key('x^n', '#@^{#?}')],
       [key('('), key(')'), '[separator-5]', '4', '5', '6', key('\\times', '\\cdot'), '[separator-5]', key('\\sqrt{x}', '\\sqrt{#0}'), key('|x|', '\\left|#0\\right|')],
       [key('\\sin'), key('\\cos'), '[separator-5]', '1', '2', '3', '-', '[separator-5]', key('\\pi'), key('e')],
       [
@@ -77,7 +78,6 @@ function closeKeyboard() {
   keyboard.editToolbar = 'default';
 }
 
-const isTouch = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
 const toLatex = (expression: string) => expressionToLatex(expression) ?? cleanExpression(expression);
 const button =
   'flex h-9 min-w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[13px] text-slate-800 hover:border-blue-400 hover:bg-blue-50';
@@ -90,6 +90,24 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onEnter, 
   const latest = useRef({ value, onChange });
   /** Mã LaTeX ngay trước lần gõ cuối */
   const typed = useRef('');
+  /** Bàn phím toán đang mở */
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const keyboard = status === 'ready' ? window.mathVirtualKeyboard : undefined;
+    if (!keyboard) return;
+    const update = () => {
+      setOpen(keyboard.visible);
+      // Ẩn bàn phím trên điện thoại thì bỏ chọn ô, chạm lại mới mở
+      if (!keyboard.visible && isTouch()) field.current?.blur();
+    };
+    keyboard.addEventListener('geometrychange', update);
+    return () => keyboard.removeEventListener('geometrychange', update);
+  }, [status]);
+
+  const openKeyboard = () => {
+    field.current?.focus();
+    window.mathVirtualKeyboard?.show();
+  };
   useEffect(() => {
     latest.current = { value, onChange };
   });
@@ -152,8 +170,8 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onEnter, 
       if (!el) return;
       el.smartFence = true;
       el.smartSuperscript = true;
-      // Điện thoại không bật được bàn phím chữ trong ô công thức → dùng bàn phím toán
-      el.mathVirtualKeyboardPolicy = isTouch() ? 'auto' : 'manual';
+      // Bàn phím toán chỉ mở khi người dùng yêu cầu: không tự bật lại sau khi đã ẩn, lúc cuộn hộp thoại
+      el.mathVirtualKeyboardPolicy = 'manual';
       el.menuItems = [];
       // "||" là hai dấu giá trị tuyệt đối lồng nhau, không đổi thành ‖
       const { '||': _, ...shortcuts } = el.inlineShortcuts;
@@ -203,6 +221,7 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onEnter, 
 
   return (
     <div
+      data-math-input
       onKeyDownCapture={(e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
@@ -210,13 +229,19 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onEnter, 
         onEnter();
       }}
     >
-      {/* Nền giấy sáng ở cả hai giao diện, giống khi vẽ */}
-      <math-field
-        ref={attach}
-        aria-label={label}
-        className="block w-full rounded-lg border border-slate-300 bg-[#fff] px-3 py-1.5 focus-within:ring-2 focus-within:ring-blue-500"
-        style={{ fontSize: '1.5rem', minHeight: '3rem', color: '#0f172a' }}
-      />
+      <div className="relative">
+        {/* Nền giấy sáng ở cả hai giao diện, giống khi vẽ */}
+        <math-field
+          ref={attach}
+          aria-label={label}
+          className="block w-full rounded-lg border border-slate-300 bg-[#fff] px-3 py-1.5 focus-within:ring-2 focus-within:ring-blue-500"
+          style={{ fontSize: '1.5rem', minHeight: '3rem', color: '#0f172a' }}
+        />
+        {/* Điện thoại: lớp phủ để vuốt qua ô chỉ cuộn hộp thoại; chạm (không vuốt) mới mở bàn phím */}
+        {isTouch() && !open && (
+          <div aria-hidden data-testid="math-tap" className="absolute inset-0" onClick={openKeyboard} />
+        )}
+      </div>
       {/* Điện thoại đã có các phím này trên bàn phím toán */}
       {!isTouch() && (
         <div className="mt-1.5 flex flex-wrap gap-1">
@@ -250,10 +275,21 @@ export const MathInput: React.FC<MathInputProps> = ({ value, onChange, onEnter, 
           ))}
         </div>
       )}
+      {isTouch() && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => (open ? window.mathVirtualKeyboard?.hide() : openKeyboard())}
+          className={`${button} mt-1.5 gap-1.5 px-3`}
+        >
+          <Keyboard className="h-4 w-4" />
+          {open ? 'Ẩn bàn phím' : 'Mở bàn phím'}
+        </button>
+      )}
       <p className="mt-1 text-[11px] text-slate-400">
         {isTouch() ? (
           <>
-            Chạm vào ô để mở bàn phím toán. Nhấn <b>→</b> để ra khỏi số mũ, phân số.
+            Chạm vào ô để gõ. Nhấn <b>→</b> để ra khỏi số mũ, phân số.
           </>
         ) : (
           <>

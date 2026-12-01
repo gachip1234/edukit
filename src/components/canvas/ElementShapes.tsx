@@ -11,7 +11,7 @@ import {
 import type { FunctionElement, GeoElement, GlobalLabelStyle, LatexElement, PointElement } from '../../types/geometry';
 import { computeBindings, isSlider } from '../../utils/dynamicGeometry';
 import { EXTENSION_DASH, extensionLines } from '../../utils/extensions';
-import { FORMULA_SIZE, graphGeometry } from '../../utils/functionGraph';
+import { formulaSize, graphGeometry } from '../../utils/functionGraph';
 import { renderLatexToImage } from '../../utils/latexRenderer';
 import { TABLE_FONT } from '../../utils/valueTable';
 import { computeTickMarks, computeVisibleLine, lineExtentPoints } from '../../utils/lineLabels';
@@ -46,9 +46,10 @@ const Formula: React.FC<{
   onEdit: () => void;
 }> = ({ id, latex, color, x, y, height, onEdit }) => {
   const [image, setImage] = useState<{ img: HTMLImageElement; width: number; height: number } | null>(null);
+  const size = formulaSize();
   useEffect(() => {
     let cancelled = false;
-    renderLatexToImage(latex, FORMULA_SIZE, color).then((r) => {
+    renderLatexToImage(latex, size, color).then((r) => {
       const img = new window.Image();
       img.onload = () => {
         if (!cancelled) setImage({ img, width: r.width, height: r.height });
@@ -58,7 +59,7 @@ const Formula: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [latex, color]);
+  }, [latex, size, color]);
   if (!image) return null;
   return (
     <Group id={id} x={x} y={y + (height - image.height) / 2} onDblClick={onEdit} onDblTap={onEdit}>

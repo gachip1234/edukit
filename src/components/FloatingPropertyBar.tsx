@@ -525,7 +525,7 @@ export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
               <>
                 <MenuRow icon={<span className="font-serif text-xs italic">Oxy</span>} label="Hệ trục Oxy" checked={single.showAxes !== false} onClick={() => update({ showAxes: single.showAxes === false })} />
                 <MenuRow icon={<span className="text-base leading-none">•</span>} label="Chấm hai đầu mút" checked={!!single.showEndpoints} onClick={() => update({ showEndpoints: !single.showEndpoints })} />
-                {(single.tableOffset || single.formulaOffset) && (
+                {(single.tableOffset || (single.formulaOffset && !single.formulaAuto)) && (
                   <MenuRow
                     icon={<RotateCcw className="h-4 w-4" />}
                     label="Đặt lại chỗ bảng, công thức"
