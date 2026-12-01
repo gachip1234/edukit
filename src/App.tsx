@@ -6,8 +6,21 @@ import type {
   LatexElement,
   PointElement,
   PolygonElement,
+  FunctionElement,
   GlobalLabelStyle,
+  SelectionAnchor,
 } from "./types/geometry";
+import { FunctionDialog } from "./components/FunctionDialog";
+import { buildFunction, newId, type FunctionParams } from "./utils/construction";
+import {
+  duplicateElements,
+  moveSelection,
+  pruneRelations,
+  releasePoint,
+  translateElement,
+} from "./utils/dynamicGeometry";
+import { inferDependencies } from "./utils/inferDependencies";
+import { buildSvg, buildTikz, downloadText } from "./utils/vectorExport";
 import { Toolbar, MobileToolbar } from "./components/Toolbar";
 import { HeaderBar } from "./components/HeaderBar";
 import { CanvasArea } from "./components/CanvasArea";
@@ -33,9 +46,8 @@ import { useTheme } from "./utils/useTheme";
 import {
   insertPointIntoPolygon,
   isPointNearPolygonEdge,
-  moveElements,
 } from "./utils/mathUtils";
-import { CheckCircle2, AlertCircle, Info } from "lucide-react";
+import { CheckCircle2, AlertCircle, Info, Move } from "lucide-react";
 
 export const App: React.FC = () => {
   // Giao diện Sáng / Tối / Tự động
@@ -51,10 +63,7 @@ export const App: React.FC = () => {
   // Active Tool & Selection
   const [currentTool, setCurrentTool] = useState<ToolType>("select");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [selectionPos, setSelectionPos] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
+  const [selectionPos, setSelectionPos] = useState<SelectionAnchor | null>(null);
 
   // Grid, Axes & Snapping settings
   const [showGrid, setShowGrid] = useState(true);
@@ -72,6 +81,7 @@ export const App: React.FC = () => {
   const [editingLatexElement, setEditingLatexElement] =
     useState<LatexElement | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [canvasCenter, setCanvasCenter] = useState({ x: 400, y: 300 });
   const [isExporting, setIsExporting] = useState(false);
   // Trên điện thoại / máy tính bảng khung chat che phần lớn chỗ vẽ → mặc định đóng, mở bằng nút ✦ "Trợ lý AI"
   const [isChatOpen, setIsChatOpen] = useState(() => window.innerWidth >= 1024 && window.innerHeight >= 500);
@@ -109,6 +119,11 @@ export const App: React.FC = () => {
       showToast("Đã lưu định dạng nhãn mặc định!");
     }
   };
+
+  /** Kéo gì cũng tịnh tiến cả cụm hình liên kết */
+  const [moveWholeGroup, setMoveWholeGroup] = useState(false);
+  /** Hộp nhập hàm số đang mở (element = đồ thị đang sửa) */
+  const [functionDialog, setFunctionDialog] = useState<{ element: FunctionElement | null } | null>(null);
 
   // Command feedback
   const [lastCommandMessage, setLastCommandMessage] = useState<{
@@ -173,6 +188,19 @@ export const App: React.FC = () => {
     }, 3800);
   };
 
+  // Khung chat (416px) nằm đè lên mép phải bảng vẽ trên màn hình rộng
+  const chatInset = isChatOpen && window.innerWidth >= 1024 ? 416 : 0;
+  /** Giữa phần bảng vẽ đang nhìn thấy (đơn vị bảng vẽ) */
+  const visibleCenter = () => {
+    const stage = stageRef.current;
+    const width = stage ? stage.width() : window.innerWidth;
+    const height = stage ? stage.height() : window.innerHeight;
+    return {
+      x: Math.round((width - chatInset) / 2 / zoom),
+      y: Math.round(height / 2 / zoom),
+    };
+  };
+
   // Push state to history
   const updateElementsWithHistory = useCallback(
     (newElements: GeoElement[]) => {
@@ -184,6 +212,14 @@ export const App: React.FC = () => {
     },
     [history, historyIndex],
   );
+
+  /**
+   * Hình do máy vẽ (AI, bộ giải đề, lệnh, mẫu): nhận ra cách dựng (trung điểm, đường cao, giao điểm...)
+   * để kéo điểm gốc thì cả hình đi theo. Đối tượng đã có trên bảng giữ nguyên.
+   */
+  const applyGeneratedElements = (newElements: GeoElement[]) => {
+    updateElementsWithHistory(inferDependencies(newElements, new Set(elements.map((el) => el.id))));
+  };
 
   // Undo / Redo
   const handleUndo = useCallback(() => {
@@ -303,7 +339,7 @@ export const App: React.FC = () => {
         return el;
       })
       .filter((el) => !selectedIds.includes(el.id));
-    updateElementsWithHistory(newElements);
+    updateElementsWithHistory(pruneRelations(newElements));
     setSelectedIds([]);
     showToast(`Đã xóa ${selectedIds.length} đối tượng`);
   }, [elements, selectedIds, updateElementsWithHistory]);
@@ -312,47 +348,7 @@ export const App: React.FC = () => {
   const handleDuplicate = useCallback(() => {
     if (selectedIds.length === 0) return;
     const targets = elements.filter((el) => selectedIds.includes(el.id));
-    const groupMap = new Map<string, string>();
-
-    const newItems: GeoElement[] = targets.map((el) => {
-      const copy = JSON.parse(JSON.stringify(el));
-      copy.id = `${el.type}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-
-      // Generate a new groupId for the duplicated group if applicable
-      if (copy.groupId) {
-        if (!groupMap.has(copy.groupId)) {
-          groupMap.set(
-            copy.groupId,
-            `group-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-          );
-        }
-        copy.groupId = groupMap.get(copy.groupId);
-      }
-
-      // Shift slightly
-      if (copy.type === "point" || copy.type === "latex") {
-        copy.x += 25;
-        copy.y += 25;
-      } else if (copy.type === "segment" || copy.type === "line") {
-        copy.x1 += 25;
-        copy.y1 += 25;
-        copy.x2 += 25;
-        copy.y2 += 25;
-      } else if (copy.type === "circle") {
-        copy.cx += 25;
-        copy.cy += 25;
-      } else if (copy.type === "polygon") {
-        copy.points = copy.points.map((p: number) => p + 25);
-      } else if (copy.type === "right_angle" || copy.type === "angle") {
-        copy.vx += 25;
-        copy.vy += 25;
-        copy.p1x += 25;
-        copy.p1y += 25;
-        copy.p2x += 25;
-        copy.p2y += 25;
-      }
-      return copy;
-    });
+    const newItems = duplicateElements(targets, newId);
 
     const newElements = [...elements, ...newItems];
     updateElementsWithHistory(newElements);
@@ -423,7 +419,7 @@ export const App: React.FC = () => {
         if (e.key === "ArrowLeft") dx = -step;
         if (e.key === "ArrowRight") dx = step;
 
-        const updated = moveElements(elementsRef.current, selectedIds, dx, dy);
+        const updated = moveSelection(elementsRef.current, selectedIds, dx, dy, moveWholeGroup);
         if (!e.repeat) {
           updateElementsWithHistory(updated);
         } else {
@@ -463,6 +459,25 @@ export const App: React.FC = () => {
           case "t":
             setCurrentTool("latex");
             break;
+          case "d":
+            setCurrentTool("dashed");
+            break;
+          case "m":
+            setCurrentTool("midpoint");
+            break;
+          case "h":
+            setCurrentTool("perpendicular");
+            break;
+          case "o":
+            setCurrentTool("circumcircle");
+            break;
+          case "i":
+            setCurrentTool("intersect");
+            break;
+          case "f":
+            e.preventDefault();
+            setFunctionDialog({ element: null });
+            break;
           case "escape":
             setSelectedIds([]);
             setCurrentTool("select");
@@ -487,7 +502,7 @@ export const App: React.FC = () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [selectedIds, handleDeleteSelected, handleUndo, handleRedo, updateElementsWithHistory]);
+  }, [selectedIds, moveWholeGroup, handleDeleteSelected, handleUndo, handleRedo, updateElementsWithHistory]);
 
   // Open LaTeX Dialog
   const handleOpenLatex = (pos: { x: number; y: number }) => {
@@ -544,7 +559,7 @@ export const App: React.FC = () => {
 
     const result = parseAndExecuteCommand(cmd, elements, width, height);
     if (result.success && result.newElements) {
-      updateElementsWithHistory(result.newElements);
+      applyGeneratedElements(result.newElements);
       if (result.selectedId) {
         setSelectedIds([result.selectedId]);
         setCurrentTool("select");
@@ -592,9 +607,9 @@ export const App: React.FC = () => {
         if (regexRes.success) {
           const newCount = regexRes.updatedElements?.length || regexRes.newElements?.length || 0;
           if (regexRes.updatedElements) {
-            updateElementsWithHistory(regexRes.updatedElements);
+            applyGeneratedElements(regexRes.updatedElements);
           } else if (regexRes.newElements) {
-            updateElementsWithHistory(regexRes.newElements);
+            applyGeneratedElements(regexRes.newElements);
           }
           showToast(regexRes.message, "success");
           return { success: true, message: regexRes.message, elementCount: newCount };
@@ -609,9 +624,9 @@ export const App: React.FC = () => {
         if (quickClassic && quickClassic.success) {
           const newCount = quickClassic.newElements?.length || quickClassic.updatedElements?.length || 0;
           if (quickClassic.newElements) {
-            updateElementsWithHistory(quickClassic.newElements);
+            applyGeneratedElements(quickClassic.newElements);
           } else if (quickClassic.updatedElements) {
-            updateElementsWithHistory(quickClassic.updatedElements);
+            applyGeneratedElements(quickClassic.updatedElements);
           }
           showToast(quickClassic.message, "success");
           return { success: true, message: quickClassic.message, elementCount: newCount };
@@ -625,9 +640,9 @@ export const App: React.FC = () => {
         if (classicRes && classicRes.success) {
           const newCount = classicRes.newElements?.length || classicRes.updatedElements?.length || 0;
           if (classicRes.newElements) {
-            updateElementsWithHistory(classicRes.newElements);
+            applyGeneratedElements(classicRes.newElements);
           } else if (classicRes.updatedElements) {
-            updateElementsWithHistory(classicRes.updatedElements);
+            applyGeneratedElements(classicRes.updatedElements);
           }
           showToast(classicRes.message, "success");
           return {
@@ -650,9 +665,9 @@ export const App: React.FC = () => {
         if (classicRes && classicRes.success) {
           const newCount = classicRes.newElements?.length || classicRes.updatedElements?.length || 0;
           if (classicRes.newElements) {
-            updateElementsWithHistory(classicRes.newElements);
+            applyGeneratedElements(classicRes.newElements);
           } else if (classicRes.updatedElements) {
-            updateElementsWithHistory(classicRes.updatedElements);
+            applyGeneratedElements(classicRes.updatedElements);
           }
           showToast(classicRes.message, "success");
           return {
@@ -704,7 +719,7 @@ export const App: React.FC = () => {
       if (aiRes.constructedElements && aiRes.constructedElements.length > 0) {
         if (!signal?.aborted) {
           // Vẽ tiếp: hình mới đã gồm cả hình cũ; giữ thêm các đối tượng không chuyển đổi được (chữ, LaTeX...)
-          updateElementsWithHistory(
+          applyGeneratedElements(
             aiRes.continued && canvasFigure
               ? [...aiRes.constructedElements, ...canvasFigure.untouched]
               : aiRes.constructedElements,
@@ -747,7 +762,7 @@ export const App: React.FC = () => {
       }
 
       if (executed.length > 0) {
-        updateElementsWithHistory(currentList);
+        applyGeneratedElements(currentList);
         showToast(aiRes.explanation, "success");
         const reasoningSummary = aiRes.reasoning ? `\n\n📐 Phân tích tọa độ (reasoning):\n${aiRes.reasoning}` : '';
         return {
@@ -778,10 +793,64 @@ export const App: React.FC = () => {
 
   // Preset Insertion
   const handleApplyPreset = (presetElements: GeoElement[]) => {
-    updateElementsWithHistory([...elements, ...presetElements]);
-    setSelectedIds(presetElements.map((el) => el.id));
+    // Chèn đè lên điểm đang có thì dời mẫu sang bên để hai hình không dính vào nhau
+    const taken = elements.filter((el): el is PointElement => el.type === "point");
+    const clashes = (offset: number) =>
+      presetElements.some(
+        (el) =>
+          el.type === "point" &&
+          taken.some((p) => Math.hypot(el.x + offset - p.x, el.y + offset - p.y) < 6),
+      );
+    let offset = 0;
+    while (offset < 400 && clashes(offset)) offset += 40;
+    const placed = offset
+      ? presetElements.map((el) => translateElement(el, offset, offset))
+      : presetElements;
+    applyGeneratedElements([...elements, ...placed]);
+    // Không chọn sẵn cả mẫu: kéo ngay một đỉnh là hình biến đổi (nếu chọn hết thì kéo đỉnh sẽ dời cả hình)
+    setSelectedIds([]);
     setCurrentTool("select");
     showToast("Đã chèn mẫu hình học vào bản vẽ");
+  };
+
+  // Đồ thị hàm số
+  const handleSubmitFunction = (params: FunctionParams) => {
+    const editing = functionDialog?.element;
+    if (editing) {
+      const { color, ...rest } = params;
+      updateElementsWithHistory(
+        elements.map((el) =>
+          el.id === editing.id ? ({ ...el, ...rest, stroke: color } as GeoElement) : el,
+        ),
+      );
+    } else {
+      const stage = stageRef.current;
+      const width = (stage ? stage.width() : window.innerWidth) / zoom;
+      const height = (stage ? stage.height() : window.innerHeight) / zoom;
+      // Bảng đang hiện trục Oxy thì đặt gốc đồ thị trùng gốc của bảng
+      const center = visibleCenter();
+      const built = buildFunction(
+        elements,
+        params,
+        showAxes ? getCanvasOrigin(width, height) : { x: center.x, y: center.y + 60 },
+      );
+      updateElementsWithHistory(built.elements);
+      setSelectedIds(built.select);
+    }
+    setFunctionDialog(null);
+    setCurrentTool("select");
+  };
+
+  // Hiển thị lại mọi đối tượng đã ẩn / đưa tên điểm về vị trí tự động
+  const hiddenCount = elements.filter((el) => el.hidden).length;
+  const handleShowAll = () => {
+    updateElementsWithHistory(elements.map((el) => (el.hidden ? { ...el, hidden: false } : el)));
+  };
+  const handleResetLabels = () => {
+    updateElementsWithHistory(
+      elements.map((el) => (el.type === "point" ? { ...el, labelOffset: undefined } : el)),
+    );
+    showToast("Đã xếp lại tên các điểm", "info");
   };
 
   // Clipboard Export Actions
@@ -830,6 +899,42 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleDownloadSvg = async () => {
+    try {
+      const svg = await buildSvg(elements, globalLabelStyle);
+      if (!svg) {
+        showToast("Bản vẽ đang trống, không có gì để xuất!", "error");
+        return;
+      }
+      downloadText(svg, `hinh-hoc-${Date.now()}.svg`, "image/svg+xml");
+      showToast("Đã tải ảnh vector SVG");
+    } catch (err) {
+      console.error("SVG export error:", err);
+      showToast("Không xuất được SVG", "error");
+    }
+  };
+
+  const handleCopyTikz = async () => {
+    const tikz = buildTikz(elements, globalLabelStyle);
+    if (!tikz) {
+      showToast("Bản vẽ đang trống, không có gì để xuất!", "error");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(tikz);
+      showToast("Đã sao chép mã TikZ — dán vào tệp LaTeX của bạn");
+    } catch {
+      downloadText(tikz, `hinh-hoc-${Date.now()}.tex`, "text/plain");
+      showToast("Trình duyệt không cho sao chép — đã tải tệp .tex về máy", "info");
+    }
+  };
+
+  // Mẫu hình đặt giữa khung vẽ đang nhìn thấy (đo lúc mở hộp mẫu)
+  const openPresets = () => {
+    setCanvasCenter(visibleCenter());
+    setPresetsOpen(true);
+  };
+
   // Initial empty canvas state (no default demo shapes)
   useEffect(() => {
     // Keep clean empty canvas on load
@@ -839,6 +944,11 @@ export const App: React.FC = () => {
   const toolbarProps = {
     currentTool,
     onSelectTool: (tool: ToolType) => {
+      // Đồ thị hàm số: nhập qua hộp thoại thay vì bấm lên bảng
+      if (tool === "function") {
+        setFunctionDialog({ element: null });
+        return;
+      }
       setCurrentTool(tool);
       if (tool !== "select") {
         setSelectedIds([]);
@@ -849,7 +959,7 @@ export const App: React.FC = () => {
     onUndo: handleUndo,
     onRedo: handleRedo,
     onClear: handleClear,
-    onOpenPresets: () => setPresetsOpen(true),
+    onOpenPresets: openPresets,
   };
 
   return (
@@ -884,6 +994,11 @@ export const App: React.FC = () => {
         themeIsDark={themeIsDark}
         onCycleTheme={cycleTheme}
         onOpenLabelSettings={() => setLabelSettingsOpen(true)}
+        onResetLabels={handleResetLabels}
+        onDownloadSvg={handleDownloadSvg}
+        onCopyTikz={handleCopyTikz}
+        hiddenCount={hiddenCount}
+        onShowAll={handleShowAll}
       />
 
       {/* Main Workspace: Left Toolbar + Center Canvas + Bottom Command Bar */}
@@ -910,7 +1025,25 @@ export const App: React.FC = () => {
               onSelectionPositionChange={setSelectionPos}
               zoom={zoom}
               globalLabelStyle={globalLabelStyle}
+              moveWholeGroup={moveWholeGroup}
+              onNotice={(message) => showToast(message, "info")}
             />
+
+            {currentTool === "select" && elements.length > 0 && (
+              <button
+                onClick={() => setMoveWholeGroup((v) => !v)}
+                aria-pressed={moveWholeGroup}
+                title="Bật: kéo gì cũng dời cả cụm hình liên kết. Tắt: kéo điểm xanh để biến đổi hình (giữ Shift để dời cả cụm)."
+                className={`absolute bottom-3 left-3 z-10 flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors ${
+                  moveWholeGroup
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-slate-200 bg-white/95 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <Move className="h-3.5 w-3.5" />
+                Kéo cả khối
+              </button>
+            )}
 
             {/* Floating Property Bar when an element is selected */}
             <FloatingPropertyBar
@@ -922,6 +1055,29 @@ export const App: React.FC = () => {
               onBringToFront={handleBringToFront}
               onSendToBack={handleSendToBack}
               onEditLatex={handleEditLatex}
+              rightInset={chatInset}
+              onEditFunction={() => {
+                if (selectedElement?.type === "function") setFunctionDialog({ element: selectedElement });
+              }}
+              onRelease={() => {
+                if (!selectedElement) return;
+                updateElementsWithHistory(releasePoint(elements, selectedElement.id));
+              }}
+              onHide={() => {
+                if (!selectedElement) return;
+                const labelOnly = selectedIds[0].startsWith("label-");
+                updateElementsWithHistory(
+                  elements.map((el) =>
+                    el.id !== selectedElement.id
+                      ? el
+                      : labelOnly
+                      ? ({ ...el, label: "" } as GeoElement)
+                      : { ...el, hidden: true },
+                  ),
+                );
+                setSelectedIds([]);
+                showToast("Đã ẩn đối tượng — mở menu Thêm → Hiện đối tượng ẩn để xem lại", "info");
+              }}
             />
           </main>
 
@@ -946,12 +1102,21 @@ export const App: React.FC = () => {
         onClose={() => setLatexDialogOpen(false)}
       />
 
+      {functionDialog && (
+        <FunctionDialog
+          initial={functionDialog.element}
+          defaultShowAxes={!showAxes}
+          onSubmit={handleSubmitFunction}
+          onClose={() => setFunctionDialog(null)}
+        />
+      )}
+
       {/* Preset Geometry Figures modal */}
       <PresetsModal
         isOpen={presetsOpen}
         onClose={() => setPresetsOpen(false)}
         onApplyPreset={handleApplyPreset}
-        canvasCenter={{ x: 550, y: 350 }}
+        canvasCenter={canvasCenter}
       />
 
       {/* Global & Point Label Settings modal */}

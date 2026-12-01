@@ -6,26 +6,10 @@ import { renderLatexToImage } from '../utils/latexRenderer';
 interface LatexShapeProps {
   element: LatexElement;
   isSelected: boolean;
-  onSelect: (e: any) => void;
   onDoubleClick?: () => void;
-  onChange: (newAttrs: Partial<LatexElement>) => void;
-  draggable: boolean;
-  onDragStart?: (e: any) => void;
-  onDragMove?: (e: any) => void;
-  onDragEnd?: (e: any) => void;
 }
 
-export const LatexShape: React.FC<LatexShapeProps> = ({
-  element,
-  isSelected,
-  onSelect,
-  onDoubleClick,
-  onChange,
-  draggable,
-  onDragStart,
-  onDragMove,
-  onDragEnd,
-}) => {
+export const LatexShape: React.FC<LatexShapeProps> = ({ element, isSelected, onDoubleClick }) => {
   const [imageObj, setImageObj] = useState<HTMLImageElement | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -58,23 +42,8 @@ export const LatexShape: React.FC<LatexShapeProps> = ({
       id={element.id}
       x={element.x}
       y={element.y}
-      draggable={draggable}
-      onClick={onSelect}
-      onTap={onSelect}
       onDblClick={onDoubleClick}
       onDblTap={onDoubleClick}
-      onDragStart={onDragStart}
-      onDragMove={onDragMove}
-      onDragEnd={(e) => {
-        if (onDragEnd) {
-          onDragEnd(e);
-        } else {
-          onChange({
-            x: e.target.x(),
-            y: e.target.y(),
-          });
-        }
-      }}
     >
       {/* Visual selection outline when selected */}
       {isSelected && (

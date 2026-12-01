@@ -1,5 +1,5 @@
-import React from 'react';
-import type { GeoElement, StrokeStyle } from '../types/geometry';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import type { GeoElement, SelectionAnchor, StrokeStyle } from '../types/geometry';
 import { computeAngleDetails } from '../utils/mathUtils';
 import {
   Trash2,
@@ -7,17 +7,24 @@ import {
   ArrowUp,
   ArrowDown,
   Edit3,
+  EyeOff,
 } from 'lucide-react';
 
 interface FloatingPropertyBarProps {
   selectedElement: GeoElement | null;
-  position?: { x: number; y: number } | null;
+  position?: SelectionAnchor | null;
   onUpdateElement: (updated: Partial<GeoElement>) => void;
   onDeleteElement: () => void;
   onDuplicateElement: () => void;
   onBringToFront: () => void;
   onSendToBack: () => void;
   onEditLatex?: () => void;
+  onEditFunction?: () => void;
+  /** Bỏ ràng buộc dựng hình, biến thành điểm tự do */
+  onRelease?: () => void;
+  onHide?: () => void;
+  /** Bề rộng phần bên phải đang bị khung chat che */
+  rightInset?: number;
 }
 
 const STROKE_COLORS = [
@@ -49,19 +56,55 @@ export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
   onBringToFront,
   onSendToBack,
   onEditLatex,
+  onEditFunction,
+  onRelease,
+  onHide,
+  rightInset = 0,
 }) => {
+  // Đo kích thước thanh để đặt nó hẳn phía trên (hoặc dưới) đối tượng, không che mất hình
+  const barRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0, area: 0, areaHeight: 0 });
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const next = {
+      width: bar.offsetWidth,
+      height: bar.offsetHeight,
+      area: bar.offsetParent?.clientWidth ?? 0,
+      areaHeight: bar.offsetParent?.clientHeight ?? 0,
+    };
+    if (
+      next.width !== size.width ||
+      next.height !== size.height ||
+      next.area !== size.area ||
+      next.areaHeight !== size.areaHeight
+    )
+      setSize(next);
+  });
+
   if (!selectedElement) return null;
 
   // Position calculation: ensure it stays within screen boundaries
   // Điện thoại: thanh thuộc tính trải ngang phía trên chỗ vẽ, cuộn ngang được (không tràn màn hình)
   const isCompact = window.innerWidth < 640;
+  // Ưu tiên: trên cả cụm hình → dưới cả cụm hình → sát đối tượng đang chọn
+  const barTop = (anchor: SelectionAnchor) => {
+    const above = anchor.top - size.height - 16;
+    if (above >= 8) return above;
+    const below = anchor.bottom + 20;
+    if (below + size.height <= size.areaHeight - 8) return below;
+    // Sát mép trên thì chuyển xuống dưới đối tượng
+    const near = anchor.y - size.height - 28;
+    return near >= 44 ? near : anchor.y + 48;
+  };
+
   const stylePos: React.CSSProperties = isCompact
     ? { position: 'absolute', top: '8px', left: '8px', right: '8px' }
     : position
     ? {
         position: 'absolute',
-        left: `${Math.max(20, Math.min(window.innerWidth - 450, position.x))}px`,
-        top: `${Math.max(70, position.y - 75)}px`,
+        left: `${Math.max(8, Math.min((size.area || window.innerWidth) - rightInset - size.width - 8, position.x - size.width / 2))}px`,
+        top: `${barTop(position)}px`,
       }
     : {
         position: 'absolute',
@@ -80,8 +123,9 @@ export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
 
   return (
     <div
-      style={stylePos}
-      className="z-30 bg-white/98 text-slate-800 rounded-2xl shadow-xl border border-slate-200/90 backdrop-blur-md px-3.5 py-2 flex items-center gap-3 max-sm:overflow-x-auto max-sm:no-scrollbar max-sm:*:shrink-0 animate-in fade-in zoom-in-95 duration-150 select-none"
+      ref={barRef}
+      style={isCompact ? stylePos : { ...stylePos, maxWidth: `min(46rem, calc(100% - ${rightInset + 16}px))` }}
+      className="sm:w-max sm:flex-wrap sm:gap-y-1.5 z-30 bg-white/98 text-slate-800 rounded-2xl shadow-xl border border-slate-200/90 backdrop-blur-md px-3.5 py-2 flex items-center gap-3 max-sm:overflow-x-auto max-sm:no-scrollbar max-sm:*:shrink-0 animate-in fade-in zoom-in-95 duration-150 select-none"
     >
       {/* Element Type badge */}
       <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-1 border-r border-slate-200 pr-2">
@@ -92,7 +136,29 @@ export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
         {selectedElement.type === 'polygon' && 'Đa giác'}
         {(selectedElement.type === 'angle' || selectedElement.type === 'right_angle') && 'Ký hiệu góc'}
         {selectedElement.type === 'latex' && 'LaTeX'}
+        {selectedElement.type === 'function' && 'Đồ thị'}
       </span>
+
+      {selectedElement.type === 'function' && onEditFunction && (
+        <button
+          onClick={onEditFunction}
+          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200/60 transition-colors"
+          title="Sửa biểu thức, đoạn [a; b], hệ trục"
+        >
+          <Edit3 className="w-3.5 h-3.5" />
+          <span className="whitespace-nowrap">Sửa hàm số</span>
+        </button>
+      )}
+
+      {selectedElement.type === 'point' && (selectedElement.def || selectedElement.attachedTo) && onRelease && (
+        <button
+          onClick={onRelease}
+          className="px-2 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap"
+          title="Bỏ ràng buộc (trung điểm, giao điểm, điểm trượt...) để kéo điểm đi bất cứ đâu"
+        >
+          Thả tự do
+        </button>
+      )}
 
       {/* Angle Degree & Arc Size Editor */}
       {(selectedElement.type === 'angle' || selectedElement.type === 'right_angle') && (
@@ -251,7 +317,7 @@ export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
       )}
 
       {/* Point Constraint Mode: Đặc tính 1 (Trượt) vs Đặc tính 2 (Khóa dính / Đổi bán kính) */}
-      {selectedElement.type === 'point' && (
+      {selectedElement.type === 'point' && !selectedElement.def && (
         <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
           <span className="text-xs font-medium text-slate-500">Đặc tính:</span>
           <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
@@ -425,6 +491,17 @@ export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
           <ArrowDown className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {onHide && (
+        <button
+          onClick={onHide}
+          title="Ẩn đối tượng (hình liên kết với nó vẫn giữ nguyên)"
+          aria-label="Ẩn đối tượng"
+          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+        >
+          <EyeOff className="w-4 h-4" />
+        </button>
+      )}
 
       {/* Duplicate Button */}
       <button

@@ -6,6 +6,7 @@ import type {
   StrokeStyle,
 } from '../types/geometry';
 import { computeVisibleLine, lineExtentPoints } from './lineLabels';
+import { graphGeometry } from './functionGraph';
 
 export interface EdgeTarget {
   elementId: string;
@@ -475,7 +476,16 @@ export const getElementsBoundingBox = (
   let maxY = -Infinity;
 
   for (const el of elements) {
+    if (el.hidden) continue;
     switch (el.type) {
+      case 'function': {
+        const b = graphGeometry(el, elements).bounds;
+        minX = Math.min(minX, b.minX);
+        minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX);
+        maxY = Math.max(maxY, b.maxY);
+        break;
+      }
       case 'point': {
         const r = el.radius + 15; // extra for label
         minX = Math.min(minX, el.x - r);
@@ -1162,6 +1172,14 @@ export function moveElements(
     }
   });
 
+  // Đồ thị được chọn thì kéo theo điểm gốc của nó
+  elements.forEach((el) => {
+    if (el.type !== 'function' || !targetSet.has(el.id)) return;
+    elements.forEach((p) => {
+      if (p.type === 'point' && Math.hypot(p.x - el.ox, p.y - el.oy) < 2.5) movingPointIds.add(p.id);
+    });
+  });
+
   // Tâm di chuyển thì đường tròn và các điểm gắn trên nó đi theo
   elements.forEach((el) => {
     if (el.type !== 'circle' || movingElementsSet.has(el.id)) return;
@@ -1354,6 +1372,10 @@ export function moveElements(
         };
       }
       return el;
+    }
+
+    if (el.type === 'function') {
+      return movingElementsSet.has(el.id) ? { ...el, ox: el.ox + dx, oy: el.oy + dy } : el;
     }
 
     // G. Công thức LaTeX
