@@ -1,7 +1,7 @@
 /** Xuất hình vẽ dạng vector: SVG (Word, Inkscape...) và mã TikZ (LaTeX) */
 import type { GeoElement, GlobalLabelStyle, PointElement } from '../types/geometry';
 import { EXTENSION_DASH, extensionLines } from './extensions';
-import { FORMULA_SIZE, graphGeometry } from './functionGraph';
+import { formulaSize, graphGeometry } from './functionGraph';
 import { renderLatexToImage } from './latexRenderer';
 import { computeTickMarks, computeVisibleLine, lineExtentPoints } from './lineLabels';
 import { computeAngleDetails, computeSmartPointLabelOffset, getDashArray, getElementsBoundingBox } from './mathUtils';
@@ -145,7 +145,7 @@ function toShapes(elements: GeoElement[], labelStyle?: GlobalLabelStyle): Shape[
         }
         if (graph.formula) {
           const { latex, x, y, height } = graph.formula;
-          labels.push({ kind: 'latex', x, y, height, latex, size: FORMULA_SIZE, color: el.stroke });
+          labels.push({ kind: 'latex', x, y, height, latex, size: formulaSize(), color: el.stroke });
         }
         break;
       }

@@ -181,9 +181,11 @@ export interface FunctionElement extends BaseElement {
   /** Giới hạn trục Oy do người dùng đặt (đơn vị); bỏ trống thì tự động */
   yFrom?: number;
   yTo?: number;
-  /** Vị trí bảng / công thức so với gốc tọa độ (chỉ có sau khi người dùng kéo) */
+  /** Vị trí bảng / công thức so với gốc tọa độ (khi người dùng kéo, hoặc công thức được máy xếp chỗ) */
   tableOffset?: { x: number; y: number };
   formulaOffset?: { x: number; y: number };
+  /** `formulaOffset` do máy xếp: được xếp lại khi vẽ thêm đồ thị */
+  formulaAuto?: boolean;
 }
 
 export type GeoElement =

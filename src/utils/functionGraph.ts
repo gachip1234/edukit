@@ -49,7 +49,12 @@ export interface GraphGeometry {
 
 /** Giá trị lớn hơn mức này (đơn vị) coi như vượt khỏi hình */
 export const GRAPH_LIMIT = 30;
-export const FORMULA_SIZE = 18;
+/** Cỡ chữ công thức trên bảng vẽ: màn hình điện thoại (dọc hoặc ngang) dùng chữ nhỏ hơn */
+export const formulaSize = () =>
+  typeof window !== 'undefined' &&
+  window.matchMedia?.('(max-width: 639px), (max-height: 500px) and (pointer: coarse)').matches
+    ? 14
+    : 18;
 /** Đồ thị kéo dài quá (tiệm cận, giá trị rất lớn) được cắt ở mức này khi không có đồ thị nào cần cao hơn */
 export const AUTO_LIMIT = 5;
 const STEPS = 240;
@@ -404,9 +409,11 @@ export function graphGeometry(el: FunctionElement, elements: GeoElement[]): Grap
   if (el.showFormula && own.branches.length) {
     const latex = functionLatex(el.expr, el.name);
     const last = own.branches[own.branches.length - 1];
-    const size = cachedLatexSize(latex, FORMULA_SIZE, el.stroke) ?? {
-      width: Math.min(260, latex.replace(/\\[a-z]+|[{}^]/gi, '').length * 9 + 24),
-      height: latex.includes('frac') ? 52 : 32,
+    const fontSize = formulaSize();
+    const size = cachedLatexSize(latex, fontSize, el.stroke) ?? {
+      // Ước lượng (hơi dư) theo cỡ chữ, dùng khi ảnh công thức chưa dựng xong
+      width: Math.min(260, (latex.replace(/\\[a-z]+|[{}^]/gi, '').length * fontSize) / 2 + 24),
+      height: Math.round(((latex.includes('frac') ? 44 : 24) * fontSize) / 18) + 8,
     };
     const x = el.formulaOffset ? el.ox + el.formulaOffset.x : last[last.length - 2] + 8;
     let y = el.formulaOffset ? el.oy + el.formulaOffset.y : last[last.length - 1] - size.height / 2;
@@ -430,31 +437,114 @@ export function graphGeometry(el: FunctionElement, elements: GeoElement[]): Grap
   };
 }
 
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const overlaps = (a: Box, b: Box, gap = 3) =>
+  a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+
+/** Khoảng cách từ khung chữ đến các nhánh đường cong */
+function distance(box: Box, branches: number[][]) {
+  let best = Infinity;
+  for (const b of branches) {
+    for (let i = 0; i < b.length; i += 2) {
+      const dx = Math.max(box.x - b[i], 0, b[i] - box.x - box.width);
+      const dy = Math.max(box.y - b[i + 1], 0, b[i + 1] - box.y - box.height);
+      best = Math.min(best, Math.hypot(dx, dy));
+    }
+  }
+  return best;
+}
+
 /**
- * Công thức đặt bên phải đầu mút bị tràn khỏi mép `right` (màn hình hẹp, khung chat che) thì chuyển
- * sang bên trái đầu mút kia hoặc lên trên hệ trục, chọn chỗ không đè lên đường cong nào.
+ * Tìm chỗ trống gần đồ thị `el` nhất cho công thức: trong màn hình, không đè lên công thức khác,
+ * bảng giá trị, đường cong, trục tọa độ và các số ghi trên trục.
+ */
+function freeSpot(el: FunctionElement, elements: GeoElement[], size: Box, taken: Box[], right: number) {
+  const { group, shared } = frameOf(el, elements);
+  const graphs = group.map((g) => ({ id: g.id, graph: graphGeometry(g, elements) }));
+  const own = graphs.find((g) => g.id === el.id)!.graph;
+  const others = graphs.filter((g) => g.id !== el.id).flatMap((g) => g.graph.branches);
+  const curves = graphs.flatMap((g) => g.graph.branches);
+  const blocked = [...taken];
+  for (const { graph } of graphs) {
+    for (const m of graph.marks) blocked.push({ x: m.x - 4, y: m.y - 4, width: 8, height: 8 });
+    for (const v of graph.axisValues) blocked.push({ x: v.x - 9, y: v.y - 6, width: 18, height: 12 });
+  }
+  if (shared) {
+    // Trục Ox kèm số và chữ "x" phía dưới, trục Oy kèm số bên trái và chữ "y" bên phải
+    blocked.push({ x: shared.left, y: el.oy - 5, width: shared.right - shared.left, height: 24 });
+    blocked.push({ x: el.ox - 18, y: shared.top - 4, width: 36, height: shared.bottom - shared.top + 8 });
+  }
+
+  const { bounds } = own;
+  const top = Math.max(4, Math.min(bounds.minY, shared?.top ?? bounds.minY) - 3 * size.height);
+  const bottom = Math.max(bounds.maxY, shared?.bottom ?? bounds.maxY) + 3 * size.height;
+  const end = own.branches[own.branches.length - 1];
+  let best: { x: number; y: number; score: number } | null = null;
+  for (let y = top; y <= bottom; y += 6) {
+    for (let x = 4; x + size.width <= right; x += 6) {
+      const box = { x, y, width: size.width, height: size.height };
+      if (blocked.some((b) => overlaps(box, b, 1))) continue;
+      const near = distance(box, own.branches);
+      if (near < 4 || distance(box, curves) < 4) continue;
+      // Gần đường cong của mình hơn đường khác (khỏi nhầm), rồi ưu tiên phía đầu mút bên phải
+      const confused = others.length && distance(box, others) < near + 6 ? 40 : 0;
+      const toEnd = Math.hypot(x + size.width / 2 - end[end.length - 2], y + size.height / 2 - end[end.length - 1]);
+      const score = near + confused + toEnd * 0.15;
+      if (!best || score < best.score) best = { x, y, score };
+    }
+  }
+  return best;
+}
+
+/**
+ * Xếp công thức khi dựng, sửa đồ thị hoặc bật công thức. Chỗ mặc định tràn khỏi mép `right` (màn hình hẹp,
+ * khung chat che) hoặc đè lên công thức / bảng giá trị khác thì chuyển đến chỗ trống gần đó; trên điện thoại
+ * còn tránh cả chữ bị đường cong cắt ngang. Chỗ máy đã xếp được tính lại, chỗ kéo bằng tay giữ nguyên.
  */
 export function keepFormulaVisible(elements: GeoElement[], ids: string[], right: number): GeoElement[] {
-  return elements.map((el) => {
-    if (el.type !== 'function' || el.formulaOffset || !ids.includes(el.id)) return el;
-    const { formula, branches } = graphGeometry(el, elements);
-    if (!formula || formula.x + formula.width <= right) return el;
-    const { width, height } = formula;
-    const { group, draw } = frameOf(el, elements);
-    const top = Math.min(el.oy, ...group.map((g) => g.oy - draw(g).yMax * g.unit));
-    const curves = group.flatMap((g) => draw(g).branches);
-    const free = (x: number, y: number) =>
-      x >= 4 &&
-      y >= 4 &&
-      x + width <= right &&
-      !curves.some((b) =>
-        b.some((px, i) => i % 2 === 0 && px > x - 4 && px < x + width + 4 && b[i + 1] > y - 4 && b[i + 1] < y + height + 4),
-      );
-    const [startX, startY] = branches[0];
-    const above = { x: Math.max(4, Math.min(el.ox + 14, right - width)), y: top - height - 18 };
-    const spot = [{ x: startX - width - 8, y: startY - height / 2 }, above].find((p) => free(p.x, p.y)) ?? above;
-    return { ...el, formulaOffset: { x: spot.x - el.ox, y: spot.y - el.oy } };
-  });
+  const auto = new Set(elements.flatMap((e) => (e.type === 'function' && e.formulaAuto ? [e.id] : [])));
+  let result = elements.map((e) =>
+    auto.has(e.id) ? { ...e, formulaOffset: undefined, formulaAuto: undefined } : e,
+  );
+  const graphs = result.filter((e): e is FunctionElement => e.type === 'function' && !e.hidden);
+  const taken: Box[] = [];
+  for (const g of graphs) {
+    const { table, formula } = graphGeometry(g, result);
+    if (table) taken.push({ x: table.left, y: table.top, width: table.width, height: table.height });
+    if (formula && g.formulaOffset) taken.push(formula);
+  }
+  const compact = formulaSize() < 18;
+  // Công thức có sẵn giữ chỗ trước, công thức của đồ thị mới xếp sau
+  const queue = graphs.filter((g) => !g.formulaOffset);
+  queue.sort((a, b) => Number(ids.includes(a.id)) - Number(ids.includes(b.id)));
+  for (const g of queue) {
+    const el = result.find((e) => e.id === g.id) as FunctionElement;
+    const { formula } = graphGeometry(el, result);
+    if (!formula) continue;
+    const outside =
+      (ids.includes(el.id) || auto.has(el.id)) && (formula.x + formula.width > right || formula.y < 4);
+    const crossed =
+      compact && distance(formula, frameOf(el, result).group.flatMap((o) => graphGeometry(o, result).branches)) < 1;
+    const spot =
+      outside || crossed || taken.some((b) => overlaps(formula, b))
+        ? freeSpot(el, result, formula, taken, right)
+        : null;
+    if (!spot) {
+      taken.push(formula);
+      continue;
+    }
+    taken.push({ ...formula, x: spot.x, y: spot.y });
+    result = result.map((e) =>
+      e.id === el.id ? { ...el, formulaOffset: { x: spot.x - el.ox, y: spot.y - el.oy }, formulaAuto: true } : e,
+    );
+  }
+  return result;
 }
 
 /** Đồ thị đang vẽ hệ trục tại gốc của `el` (nếu có) và phạm vi hệ trục đó */
