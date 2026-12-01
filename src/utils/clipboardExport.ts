@@ -60,14 +60,26 @@ export async function copyStageToClipboard(
     if (mode === 'selection' && selectedIds.length > 0) {
       elements.forEach((el) => {
         if (!selectedIds.includes(el.id)) {
-          const node = stage.findOne(`#${el.id}`);
-          if (node && node.visible()) {
-            node.visible(false);
-            hiddenNodes.push(node);
-          }
+          // Không chọn điểm thì tên điểm cũng ẩn theo
+          const ids = el.type === 'point' ? [el.id, `label-${el.id}`] : [el.id];
+          ids.forEach((id) => {
+            const node = stage.findOne(`#${id}`);
+            if (node && node.visible() && !selectedIds.includes(id)) {
+              node.visible(false);
+              hiddenNodes.push(node);
+            }
+          });
         }
       });
     }
+
+    // Trên màn hình điểm kéo được tô xanh; ảnh xuất dùng đúng màu của điểm
+    const dots = stage.find('.point-dot').map((node) => {
+      const dot = node as Konva.Circle;
+      const screen = dot.fill();
+      dot.fill(dot.getAttr('exportFill'));
+      return () => dot.fill(screen);
+    });
 
     stage.batchDraw();
 
@@ -94,6 +106,7 @@ export async function copyStageToClipboard(
       if (helperLayer) helperLayer.visible(wasHelperVisible);
       if (transformer) transformer.visible(wasTransformerVisible);
       hiddenNodes.forEach((node) => node.visible(true));
+      dots.forEach((restore) => restore());
       stage.batchDraw();
     }
 

@@ -45,6 +45,52 @@ const AngleIcon = () => (
   </svg>
 );
 
+const ToolSvg: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    {children}
+  </svg>
+);
+const Dot2 = ({ x, y }: { x: number; y: number }) => <circle cx={x} cy={y} r={2.2} fill="currentColor" stroke="none" />;
+
+const DashedIcon = () => (
+  <ToolSvg>
+    <path d="M4 20 20 4" strokeDasharray="4 4" />
+  </ToolSvg>
+);
+const MidpointIcon = () => (
+  <ToolSvg>
+    <path d="M4 18 20 6M7 13l2 3M15 7l2 3" strokeWidth={1.6} />
+    <Dot2 x={4} y={18} />
+    <Dot2 x={12} y={12} />
+    <Dot2 x={20} y={6} />
+  </ToolSvg>
+);
+const PerpendicularIcon = () => (
+  <ToolSvg>
+    <path d="M3 19h18M12 4v15" />
+    <path d="M12 15h4v4" strokeWidth={1.4} />
+    <Dot2 x={12} y={4} />
+  </ToolSvg>
+);
+const CircumcircleIcon = () => (
+  <ToolSvg>
+    <circle cx={12} cy={12} r={9} />
+    <path d="M12 3 4.2 16.5h15.6Z" strokeWidth={1.4} />
+  </ToolSvg>
+);
+const IntersectIcon = () => (
+  <ToolSvg>
+    <path d="M4 6l16 12M4 18 20 6" />
+    <circle cx={12} cy={12} r={3} fill="currentColor" stroke="none" />
+  </ToolSvg>
+);
+const FunctionIcon = () => (
+  <ToolSvg>
+    <path d="M3 20h18M5 22V3" strokeWidth={1.4} />
+    <path d="M7 5c2 14 9 14 12 0" />
+  </ToolSvg>
+);
+
 export const TOOLS: ToolItem[] = [
   {
     id: 'select',
@@ -71,6 +117,13 @@ export const TOOLS: ToolItem[] = [
     primary: true,
   },
   {
+    id: 'dashed',
+    label: 'Nét đứt',
+    tooltip: 'Đoạn nét đứt cho đường khuất, đường phụ (D)',
+    shortcut: 'D',
+    icon: <DashedIcon />,
+  },
+  {
     id: 'line',
     label: 'Đường thẳng',
     tooltip: 'Vẽ đường thẳng vô hạn qua 2 điểm (L)',
@@ -85,12 +138,40 @@ export const TOOLS: ToolItem[] = [
     icon: <MoveRight className="w-5 h-5" strokeWidth={2} />,
   },
   {
+    id: 'midpoint',
+    label: 'Trung điểm',
+    tooltip: 'Trung điểm của đoạn thẳng hoặc của 2 điểm (M)',
+    shortcut: 'M',
+    icon: <MidpointIcon />,
+  },
+  {
+    id: 'perpendicular',
+    label: 'Vuông góc',
+    tooltip: 'Đường vuông góc / đường cao từ một điểm (H)',
+    shortcut: 'H',
+    icon: <PerpendicularIcon />,
+  },
+  {
     id: 'circle',
     label: 'Đường tròn',
     tooltip: 'Vẽ đường tròn tâm O bán kính R (C)',
     shortcut: 'C',
     icon: <Circle className="w-5 h-5" strokeWidth={2} />,
     primary: true,
+  },
+  {
+    id: 'circumcircle',
+    label: 'Ngoại tiếp',
+    tooltip: 'Đường tròn ngoại tiếp qua 3 điểm (O)',
+    shortcut: 'O',
+    icon: <CircumcircleIcon />,
+  },
+  {
+    id: 'intersect',
+    label: 'Giao điểm',
+    tooltip: 'Giao điểm của hai đường (I)',
+    shortcut: 'I',
+    icon: <IntersectIcon />,
   },
   {
     id: 'polygon',
@@ -106,6 +187,13 @@ export const TOOLS: ToolItem[] = [
     tooltip: 'Tạo ký hiệu góc hoặc góc vuông (3 điểm: Cạnh 1 - Đỉnh - Cạnh 2) (A)',
     shortcut: 'A',
     icon: <AngleIcon />,
+  },
+  {
+    id: 'function',
+    label: 'Đồ thị',
+    tooltip: 'Đồ thị hàm số y = f(x) trên đoạn [a; b] (F)',
+    shortcut: 'F',
+    icon: <FunctionIcon />,
   },
   {
     id: 'latex',
@@ -128,10 +216,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onOpenPresets,
 }) => {
   return (
-    <aside className="hidden md:flex short:flex w-18 short:w-14 shrink-0 bg-white/95 backdrop-blur-md border-r border-slate-200 shadow-sm flex-col items-center z-20 select-none">
+    <aside className="hidden md:flex short:flex w-32 short:w-25 shrink-0 bg-white/95 backdrop-blur-md border-r border-slate-200 shadow-sm flex-col items-center z-20 select-none">
       {/* Công cụ: cuộn được nếu màn hình thấp, phần Hoàn tác bên dưới luôn hiện */}
-      <div className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center gap-2 short:gap-1 px-2 short:px-1.5 py-4 short:py-2">
-        <div className="short:hidden text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
+      <div className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar grid grid-cols-2 content-start justify-items-center gap-1 px-1.5 py-3 short:py-2">
+        <div className="col-span-2 short:hidden text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
           Công cụ
         </div>
         {TOOLS.map((t) => {
@@ -143,7 +231,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               title={t.tooltip}
               aria-label={t.label}
               aria-pressed={isActive}
-              className={`relative group shrink-0 flex flex-col items-center justify-center w-14 h-13 short:w-11 short:h-11 rounded-xl transition-all duration-150 ${
+              className={`relative group shrink-0 flex flex-col items-center justify-center w-14 h-13 short:w-11 short:h-10 rounded-xl transition-all duration-150 ${
                 isActive
                   ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30 scale-102 ring-2 ring-blue-500/20'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -159,20 +247,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   {t.shortcut}
                 </span>
               </div>
-              <span className="short:hidden text-[10px] font-medium mt-1 leading-tight">{t.label}</span>
+              <span className="short:hidden text-[10px] font-medium mt-1 leading-tight whitespace-nowrap tracking-tight">{t.label}</span>
             </button>
           );
         })}
 
-        <div className="w-8 h-px bg-slate-200 my-1 shrink-0" />
+        <div className="col-span-2 w-16 h-px bg-slate-200 my-1" />
 
         <button
           onClick={onOpenPresets}
           title="Mẫu hình học có sẵn (Tam giác, Tứ giác, Đường tròn nội/ngoại tiếp...)"
-          className="shrink-0 flex flex-col items-center justify-center w-14 h-12 short:w-11 short:h-11 rounded-xl text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors border border-amber-200/60"
+          className="col-span-2 flex items-center justify-center gap-1.5 w-full h-10 rounded-xl text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors border border-amber-200/60"
         >
-          <Sparkles className="w-4 h-4 text-amber-600 mb-0.5" />
-          <span className="short:hidden text-[10px] font-medium">Mẫu hình</span>
+          <Sparkles className="w-4 h-4 text-amber-600" />
+          <span className="text-[10px] font-medium">Mẫu hình</span>
         </button>
       </div>
 
@@ -262,7 +350,7 @@ export const MobileToolbar: React.FC<ToolbarProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 min-[420px]:grid-cols-4 gap-1.5 max-h-[55dvh] overflow-y-auto">
               {secondaryTools.map((t) => {
                 const isActive = currentTool === t.id;
                 return (
@@ -329,7 +417,7 @@ export const MobileToolbar: React.FC<ToolbarProps> = ({
           })}
           <button
             onClick={() => setMoreOpen((o) => !o)}
-            title="Công cụ khác: đường thẳng, tia, góc, chữ/LaTeX, mẫu hình, xóa trắng"
+            title="Công cụ khác: trung điểm, vuông góc, giao điểm, đồ thị, mẫu hình..."
             aria-label="Công cụ khác"
             aria-expanded={moreOpen}
             className={`${btnBase} ${

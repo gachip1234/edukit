@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layer, Line, Text } from 'react-konva';
+import { Layer, Line, Shape, Text } from 'react-konva';
 import { UNIT_STEP, GRID_SUBDIV, getCanvasOrigin } from '../utils/coordinateSystem';
 
 interface GridLayerProps {
@@ -25,35 +25,32 @@ export const GridLayer: React.FC<GridLayerProps> = ({
   const originX = origin.x;
   const originY = origin.y;
 
-  // 1. Draw Grid lines if showGrid is true
+  // 1. Lưới chấm (chấm đậm hơn ở mỗi đơn vị). Vẽ chung một hình để nhẹ máy.
   if (showGrid) {
-    // Vertical grid lines
-    for (let x = 0; x <= width; x += GRID_SUBDIV) {
-      const isMajor = (x - originX) % UNIT_STEP === 0;
-      lines.push(
-        <Line
-          key={`v-${x}`}
-          points={[x, 0, x, height]}
-          stroke={isMajor ? '#cbd5e1' : '#f1f5f9'}
-          strokeWidth={isMajor ? 1 : 0.6}
-          listening={false}
-        />
-      );
-    }
-
-    // Horizontal grid lines
-    for (let y = 0; y <= height; y += GRID_SUBDIV) {
-      const isMajor = (y - originY) % UNIT_STEP === 0;
-      lines.push(
-        <Line
-          key={`h-${y}`}
-          points={[0, y, width, y]}
-          stroke={isMajor ? '#cbd5e1' : '#f1f5f9'}
-          strokeWidth={isMajor ? 1 : 0.6}
-          listening={false}
-        />
-      );
-    }
+    lines.push(
+      <Shape
+        key="dot-grid"
+        listening={false}
+        sceneFunc={(context) => {
+          const dots = (major: boolean) => {
+            context.beginPath();
+            for (let x = 0; x <= width; x += GRID_SUBDIV) {
+              for (let y = 0; y <= height; y += GRID_SUBDIV) {
+                const isMajor = (x - originX) % UNIT_STEP === 0 && (y - originY) % UNIT_STEP === 0;
+                if (isMajor !== major) continue;
+                const r = major ? 1.5 : 1;
+                context.moveTo(x + r, y);
+                context.arc(x, y, r, 0, Math.PI * 2, false);
+              }
+            }
+            context.setAttr('fillStyle', major ? '#94a3b8' : '#cbd5e1');
+            context.fill();
+          };
+          dots(false);
+          dots(true);
+        }}
+      />,
+    );
   }
 
   // 2. Draw Oxy Axes if showAxes is true
@@ -240,5 +237,9 @@ export const GridLayer: React.FC<GridLayerProps> = ({
     }
   }
 
-  return <Layer name="grid-layer">{lines}</Layer>;
+  return (
+    <Layer name="grid-layer" listening={false}>
+      {lines}
+    </Layer>
+  );
 };

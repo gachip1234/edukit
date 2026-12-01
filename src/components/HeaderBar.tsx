@@ -17,6 +17,9 @@ import {
   FolderOpen,
   MoreHorizontal,
   Check,
+  Wand2,
+  Eye,
+  Shapes,
 } from 'lucide-react';
 
 interface HeaderBarProps {
@@ -27,6 +30,11 @@ interface HeaderBarProps {
   snapToGrid: boolean;
   onToggleSnap: () => void;
   onOpenLabelSettings?: () => void;
+  onResetLabels?: () => void;
+  onDownloadSvg?: () => void;
+  onCopyTikz?: () => void;
+  hiddenCount?: number;
+  onShowAll?: () => void;
   onSaveProject?: () => void;
   onOpenProject?: () => void;
   selectedCount: number;
@@ -101,6 +109,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   snapToGrid,
   onToggleSnap,
   onOpenLabelSettings,
+  onResetLabels,
+  onDownloadSvg,
+  onCopyTikz,
+  hiddenCount = 0,
+  onShowAll,
   onSaveProject,
   onOpenProject,
   selectedCount,
@@ -237,7 +250,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             className="absolute right-2 md:right-4 top-full mt-2 z-50 w-[min(20rem,calc(100vw-1rem))] max-h-[calc(100dvh-4.5rem)] overflow-y-auto p-1.5 rounded-2xl bg-white border border-slate-200 shadow-xl divide-y divide-slate-100 animate-in fade-in slide-in-from-top-2 duration-150"
           >
             <MenuSection title="Hiển thị">
-              <MenuItem icon={<Grid className="w-4 h-4 text-slate-500" />} label="Lưới ô vuông" checked={showGrid} onClick={onToggleGrid} />
+              <MenuItem icon={<Grid className="w-4 h-4 text-slate-500" />} label="Lưới chấm" checked={showGrid} onClick={onToggleGrid} />
               <MenuItem
                 icon={<span className="text-xs font-serif font-bold italic text-slate-500">Oxy</span>}
                 label="Trục tọa độ"
@@ -247,6 +260,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <MenuItem icon={<Magnet className="w-4 h-4 text-slate-500" />} label="Bắt điểm vào lưới" checked={snapToGrid} onClick={onToggleSnap} />
               {onOpenLabelSettings && (
                 <MenuItem icon={<Type className="w-4 h-4 text-blue-600" />} label="Định dạng nhãn điểm" onClick={run(onOpenLabelSettings)} />
+              )}
+              {onResetLabels && (
+                <MenuItem icon={<Wand2 className="w-4 h-4 text-blue-600" />} label="Xếp lại tên điểm" onClick={run(onResetLabels)} />
+              )}
+              {onShowAll && hiddenCount > 0 && (
+                <MenuItem
+                  icon={<Eye className="w-4 h-4 text-blue-600" />}
+                  label="Hiện đối tượng ẩn"
+                  hint={`${hiddenCount}`}
+                  onClick={run(onShowAll)}
+                />
               )}
               {onCycleTheme && (
                 <MenuItem
@@ -275,6 +299,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 onClick={run(onCopySelection)}
               />
               <MenuItem icon={<Download className="w-4 h-4 text-slate-500" />} label="Tải ảnh PNG về máy" disabled={isExporting} onClick={run(onDownloadPng)} />
+              {onDownloadSvg && (
+                <MenuItem icon={<Shapes className="w-4 h-4 text-emerald-600" />} label="Tải ảnh vector SVG" onClick={run(onDownloadSvg)} />
+              )}
+              {onCopyTikz && (
+                <MenuItem
+                  icon={<span className="text-[10px] font-bold text-violet-600">TeX</span>}
+                  label="Sao chép mã TikZ (LaTeX)"
+                  onClick={run(onCopyTikz)}
+                />
+              )}
             </MenuSection>
 
             {(onOpenProject || onSaveProject) && (

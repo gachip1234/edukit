@@ -8,7 +8,13 @@ export type ToolType =
   | 'polygon'
   | 'angle'
   | 'right_angle'
-  | 'latex';
+  | 'latex'
+  | 'dashed'
+  | 'midpoint'
+  | 'perpendicular'
+  | 'circumcircle'
+  | 'intersect'
+  | 'function';
 
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
 
@@ -23,7 +29,28 @@ export interface BaseElement {
   opacity?: number;
   groupId?: string; // Group ID to bind/anchor related elements together
   constraintMode?: PointConstraintMode;
+  /** Đối tượng đang ẩn: không vẽ, không xuất ảnh nhưng vẫn tham gia dựng hình */
+  hidden?: boolean;
 }
+
+/** Một đường dùng để lấy giao điểm: đường qua 2 điểm, hoặc một đối tượng (cạnh thứ `edge` nếu là đa giác) */
+export type CurveRef = { pts: [string, string] } | { id: string; edge?: number };
+
+/** Cách dựng một điểm phụ thuộc — điểm được tính lại mỗi khi hình gốc thay đổi */
+export type PointDef =
+  | { kind: 'midpoint'; a: string; b: string }
+  /** Hình chiếu vuông góc của p lên đường thẳng ab */
+  | { kind: 'foot'; p: string; a: string; b: string }
+  | { kind: 'circumcenter'; a: string; b: string; c: string }
+  /** index chọn một trong hai giao điểm khi có đường tròn */
+  | { kind: 'intersection'; first: CurveRef; second: CurveRef; index: number }
+  /** Đỉnh thứ tư của hình bình hành: a + c - b */
+  | { kind: 'parallelogram'; a: string; b: string; c: string }
+  /** Tiếp điểm của tiếp tuyến kẻ từ điểm `from` tới đường tròn; side chọn một trong hai phía */
+  | { kind: 'tangent'; from: string; circle: string; side: 1 | -1 };
+
+/** Cách xác định đường tròn từ các điểm */
+export type CircleDef = { kind: 'through'; point: string } | { kind: 'circumcircle'; a: string; b: string; c: string };
 
 export interface PointAttachment {
   elementId: string;
@@ -55,6 +82,7 @@ export interface PointElement extends BaseElement {
   labelFontFamily?: string;
   labelFontStyle?: string;
   attachedTo?: PointAttachment;
+  def?: PointDef;
   constraintMode?: PointConstraintMode; // 'attached' (Đặc tính 1: điểm trượt) | 'control' (Đặc tính 2: khóa dính / đổi bán kính & kích thước)
 }
 
@@ -88,6 +116,7 @@ export interface CircleElement extends BaseElement {
   cy: number;
   radius: number;
   fill: string;
+  def?: CircleDef;
 }
 
 export interface PolygonElement extends BaseElement {
@@ -124,6 +153,20 @@ export interface LatexElement extends BaseElement {
   color: string;
 }
 
+/** Đồ thị y = f(x) trên đoạn [xMin; xMax], kèm hệ trục Oxy đặt tại (ox, oy) */
+export interface FunctionElement extends BaseElement {
+  type: 'function';
+  ox: number;
+  oy: number;
+  expr: string;
+  xMin: number;
+  xMax: number;
+  /** Số điểm ảnh ứng với 1 đơn vị */
+  unit: number;
+  showAxes: boolean;
+  showEndpoints: boolean;
+}
+
 export type GeoElement =
   | PointElement
   | SegmentElement
@@ -131,10 +174,21 @@ export type GeoElement =
   | CircleElement
   | PolygonElement
   | AngleElement
-  | LatexElement;
+  | LatexElement
+  | FunctionElement;
 
 export interface ViewportState {
   x: number;
   y: number;
   scale: number;
+}
+
+/** Vị trí (theo khung vẽ trên màn hình) để đặt thanh thuộc tính nổi */
+export interface SelectionAnchor {
+  x: number;
+  /** Mép trên của đối tượng đang chọn */
+  y: number;
+  /** Mép trên và dưới của cả cụm hình liên kết với nó */
+  top: number;
+  bottom: number;
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import type { GeoElement } from '../types/geometry';
 import { X, Sparkles } from 'lucide-react';
+import { DYNAMIC_PRESETS } from '../utils/dynamicPresets';
 
 interface PresetsModalProps {
   isOpen: boolean;
@@ -166,8 +167,12 @@ export const PresetsModal: React.FC<PresetsModalProps> = ({
         const gid = `preset-circum-${Date.now()}`;
         const R = 120;
         const A = { x: cx, y: cy - R };
-        const B = { x: cx - 110, y: cy + 50 };
-        const C = { x: cx + 115, y: cy + 40 };
+        const onCircle = (deg: number) => ({
+          x: cx + R * Math.cos((deg * Math.PI) / 180),
+          y: cy + R * Math.sin((deg * Math.PI) / 180),
+        });
+        const B = onCircle(155);
+        const C = onCircle(20);
 
         elements = [
           // Circumscribed Circle
@@ -321,6 +326,9 @@ export const PresetsModal: React.FC<PresetsModalProps> = ({
       }
     }
 
+    const dynamic = DYNAMIC_PRESETS.find((p) => p.id === type);
+    if (dynamic) elements = dynamic.build(canvasCenter);
+
     if (elements.length > 0) {
       onApplyPreset(elements);
       onClose();
@@ -328,6 +336,7 @@ export const PresetsModal: React.FC<PresetsModalProps> = ({
   };
 
   const presets = [
+    ...DYNAMIC_PRESETS,
     {
       id: 'right_triangle',
       title: 'Tam giác vuông ABC',
@@ -352,7 +361,7 @@ export const PresetsModal: React.FC<PresetsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden flex flex-col">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md max-h-full overflow-hidden flex flex-col">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-amber-500" />
@@ -368,12 +377,12 @@ export const PresetsModal: React.FC<PresetsModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 flex flex-col gap-2.5">
+        <div className="p-4 flex flex-col gap-2.5 overflow-y-auto">
           {presets.map((p) => (
             <button
               key={p.id}
               onClick={() => handleApply(p.id)}
-              className="text-left p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-all flex flex-col gap-1 group"
+              className="shrink-0 text-left p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-all flex flex-col gap-1 group"
             >
               <span className="text-sm font-bold text-slate-800 group-hover:text-blue-700">
                 {p.title}
