@@ -10,6 +10,8 @@
  * Mọi thao tác kéo đều đi qua `dragElements` / `moveSelection` để các quan hệ được giữ nguyên.
  */
 import type { CircleElement, CurveRef, GeoElement, PointDef, PointElement } from '../types/geometry';
+import { graphGeometry } from './functionGraph';
+import { graphCurve, graphHits, type GraphCurve } from './graphIntersections';
 import { moveElements } from './mathUtils';
 
 export interface Vec {
@@ -93,9 +95,9 @@ export function circleCircle(o1: Vec, r1: number, o2: Vec, r2: number): Vec[] {
   ];
 }
 
-type Curve = { kind: 'line'; a: Vec; b: Vec } | { kind: 'circle'; o: Vec; r: number };
+export type Curve = { kind: 'line'; a: Vec; b: Vec } | { kind: 'circle'; o: Vec; r: number } | GraphCurve;
 
-function curveOf(ref: CurveRef, map: ById): Curve | null {
+export function curveOf(ref: CurveRef, map: ById): Curve | null {
   if ('pts' in ref) {
     const a = pointOf(map, ref.pts[0]);
     const b = pointOf(map, ref.pts[1]);
@@ -103,6 +105,11 @@ function curveOf(ref: CurveRef, map: ById): Curve | null {
   }
   const el = map.get(ref.id);
   if (!el) return null;
+  if (el.type === 'function') {
+    if (!ref.axis) return graphCurve(el);
+    const a = { x: el.ox, y: el.oy };
+    return { kind: 'line', a, b: ref.axis === 'x' ? { x: el.ox + el.unit, y: el.oy } : { x: el.ox, y: el.oy - el.unit } };
+  }
   if (el.type === 'segment' || el.type === 'line') {
     return { kind: 'line', a: { x: el.x1, y: el.y1 }, b: { x: el.x2, y: el.y2 } };
   }
@@ -126,6 +133,15 @@ export function intersectionsOf(first: CurveRef, second: CurveRef, elements: Geo
   const p = curveOf(first, map);
   const q = curveOf(second, map);
   if (!p || !q) return [];
+  if (p.kind === 'graph' || q.kind === 'graph') {
+    const graph = p.kind === 'graph' ? p : (q as GraphCurve);
+    const other = p.kind === 'graph' ? q : p;
+    if (other.kind === 'graph') return graphHits(graph, (v) => v.y - other.screenY(v.x));
+    if (other.kind === 'circle') return graphHits(graph, (v) => dist(v, other.o) - other.r);
+    const len = dist(other.a, other.b);
+    if (len < EPS) return [];
+    return graphHits(graph, (v) => ((v.x - other.a.x) * (other.b.y - other.a.y) - (v.y - other.a.y) * (other.b.x - other.a.x)) / len);
+  }
   if (p.kind === 'line' && q.kind === 'line') {
     const x = lineLine(p.a, p.b, q.a, q.b);
     return x ? [x] : [];
@@ -461,6 +477,9 @@ export function solve(before: GeoElement[], next: GeoElement[]): GeoElement[] {
 /* Cụm hình liên kết, kéo thả                                           */
 /* ------------------------------------------------------------------ */
 
+/** Mã đối tượng ứng với một nút trên bảng (tên điểm, bảng giá trị, công thức đồ thị đều thuộc về đối tượng) */
+export const ownerId = (targetId: string) => targetId.replace(/^(label|table|formula)-/, '');
+
 /** Mọi đối tượng liên kết (trực tiếp hoặc gián tiếp) với các đối tượng cho trước */
 export function connectedComponent(elements: GeoElement[], startIds: string[]): Set<string> {
   const bindings = computeBindings(elements);
@@ -576,6 +595,20 @@ export function moveSelection(
   dy: number,
   wholeGroup = false,
 ): GeoElement[] {
+  // Bảng giá trị / công thức được kéo riêng, không dời đồ thị
+  const part = ids.length === 1 ? ids[0].match(/^(table|formula)-(.+)$/) : null;
+  if (part) {
+    return before.map((el) => {
+      if (el.id !== part[2] || el.type !== 'function') return el;
+      const graph = graphGeometry(el, before);
+      if (part[1] === 'table') {
+        if (!graph.table) return el;
+        return { ...el, tableOffset: { x: graph.table.left - el.ox + dx, y: graph.table.top - el.oy + dy } };
+      }
+      if (!graph.formula) return el;
+      return { ...el, formulaOffset: { x: graph.formula.x - el.ox + dx, y: graph.formula.y - el.oy + dy } };
+    });
+  }
   const shapeIds = ids.filter((id) => !id.startsWith('label-'));
   if (shapeIds.length === 0) return moveElements(before, ids, dx, dy);
   if (wholeGroup) return translateComponent(before, shapeIds, dx, dy);

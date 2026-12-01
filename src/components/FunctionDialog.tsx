@@ -1,15 +1,20 @@
 /** Hộp nhập hàm số y = f(x) trên đoạn [a; b] */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
+import katex from 'katex';
 import type { FunctionElement } from '../types/geometry';
 import type { FunctionParams } from '../utils/construction';
-import { cleanExpression, compileExpression } from '../utils/expression';
+import { cleanExpression, compileExpression, functionLatex } from '../utils/expression';
+import { formatValue, parseTableXs, tableRows } from '../utils/valueTable';
+import { GRAPH_LIMIT } from '../utils/functionGraph';
 
 interface FunctionDialogProps {
   /** Đồ thị đang sửa (bỏ trống khi dựng mới) */
   initial?: FunctionElement | null;
   /** Mặc định có vẽ hệ trục riêng hay không (tắt khi bảng đã hiện trục Oxy) */
   defaultShowAxes: boolean;
+  /** Khoảng trục Oy đang đặt cho hệ trục của đồ thị đang sửa */
+  initialRange?: { from: number; to: number } | null;
   onSubmit: (params: FunctionParams) => void;
   onClose: () => void;
 }
@@ -18,32 +23,92 @@ const EXAMPLES = ['x^2', '2x - 1', 'x^3 - 3x', '1/x', 'sqrt(x)', 'sin(x)', '|x -
 const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#d97706', '#0f172a'];
 const parseBound = (text: string) => (text.trim() === '' ? NaN : Number(text.trim().replace(',', '.')));
 
-export const FunctionDialog: React.FC<FunctionDialogProps> = ({ initial, defaultShowAxes, onSubmit, onClose }) => {
+export const FunctionDialog: React.FC<FunctionDialogProps> = ({
+  initial,
+  defaultShowAxes,
+  initialRange,
+  onSubmit,
+  onClose,
+}) => {
   const [expr, setExpr] = useState(initial?.expr ?? 'x^2');
   const [from, setFrom] = useState(String(initial?.xMin ?? -2));
   const [to, setTo] = useState(String(initial?.xMax ?? 2));
   const [unit, setUnit] = useState(initial?.unit ?? 50);
   const [color, setColor] = useState(initial?.stroke ?? COLORS[0]);
   const [showAxes, setShowAxes] = useState(initial?.showAxes ?? defaultShowAxes);
-  const [showEndpoints, setShowEndpoints] = useState(initial?.showEndpoints ?? true);
+  const [showEndpoints, setShowEndpoints] = useState(initial?.showEndpoints ?? false);
+
+  const [name, setName] = useState(initial?.name ?? '');
+  const [showFormula, setShowFormula] = useState(initial ? !!initial.showFormula : true);
+  const [showTable, setShowTable] = useState(!!initial?.showTable);
+  const [showTablePoints, setShowTablePoints] = useState(!!initial?.showTablePoints);
+  const [tableXs, setTableXs] = useState(initial?.tableXs ?? '');
+
+  const [yFrom, setYFrom] = useState(initialRange ? String(initialRange.from) : '');
+  const [yTo, setYTo] = useState(initialRange ? String(initialRange.to) : '');
 
   const a = parseBound(from);
   const b = parseBound(to);
+  const hasRange = yFrom.trim() !== '' || yTo.trim() !== '';
+  const c = parseBound(yFrom);
+  const d = parseBound(yTo);
+  const badRange = hasRange && !(c >= -GRAPH_LIMIT && d <= GRAPH_LIMIT && c <= 0 && d >= 0 && c < d);
+  const usesTable = showTable || showTablePoints;
+  const badXs = usesTable && tableXs.trim() !== '' && !parseTableXs(tableXs);
+  const preview = useMemo(
+    () =>
+      compileExpression(expr)
+        ? katex.renderToString(functionLatex(expr, name), { throwOnError: false })
+        : null,
+    [expr, name],
+  );
+  /** Các giá trị x sẽ dùng cho bảng (tự chọn khi để trống) */
+  const autoXs =
+    usesTable && a < b && compileExpression(expr)
+      ? tableRows({ expr, xMin: a, xMax: b } as FunctionElement)
+          .map((r) => formatValue(r.x))
+          .join('; ')
+      : '';
   const error = !compileExpression(expr)
     ? 'Biểu thức chưa hợp lệ. Ví dụ: x^2, 2x - 1, sqrt(x), sin(x)'
     : !(Number.isFinite(a) && Number.isFinite(b) && a < b)
     ? 'Đoạn [a; b] cần có a < b'
     : Math.max(Math.abs(a), Math.abs(b)) > 50
     ? 'Hai đầu đoạn nên nằm trong khoảng từ -50 đến 50'
+    : badXs
+    ? 'Các giá trị x cách nhau bằng dấu chấm phẩy, tối đa 9 số, vd: -2; -1; 0; 1; 2'
+    : badRange
+    ? `Trục Oy: nhập cả hai ô, từ một số âm hoặc 0 đến một số dương, trong khoảng -${GRAPH_LIMIT} đến ${GRAPH_LIMIT}`
     : null;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (error) return;
-    onSubmit({ expr: cleanExpression(expr), xMin: a, xMax: b, unit, color, showAxes, showEndpoints });
+    onSubmit({
+      expr: cleanExpression(expr),
+      xMin: a,
+      xMax: b,
+      unit,
+      color,
+      showAxes,
+      showEndpoints,
+      name: name.trim() || undefined,
+      showFormula,
+      showTable,
+      showTablePoints,
+      tableXs: tableXs.trim() || undefined,
+      yFrom: hasRange ? c : undefined,
+      yTo: hasRange ? d : undefined,
+    });
   };
 
   const input = 'w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:outline-blue-500';
+  const check = (label: string, checked: boolean, onChange: (v: boolean) => void) => (
+    <label className="flex items-center gap-2 py-0.5 text-sm text-slate-700">
+      <input type="checkbox" className="h-4 w-4 shrink-0" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
 
   return (
     <div
@@ -96,7 +161,7 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({ initial, default
           </label>
         </div>
 
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-600">Màu:</span>
           {COLORS.map((c) => (
             <button
@@ -110,14 +175,70 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({ initial, default
           ))}
         </div>
 
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={showAxes} onChange={(e) => setShowAxes(e.target.checked)} />
-          Vẽ hệ trục Oxy đi kèm đồ thị
-        </label>
-        <label className="mt-1.5 flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={showEndpoints} onChange={(e) => setShowEndpoints(e.target.checked)} />
-          Chấm hai đầu mút của đồ thị
-        </label>
+        <fieldset className="mt-3 rounded-xl border border-slate-200 px-3 pb-2">
+          <legend className="px-1 text-xs font-semibold text-slate-600">Hiển thị trên hình</legend>
+          {check('Công thức hàm số (LaTeX)', showFormula, setShowFormula)}
+          {showFormula && (
+            <div className="mb-1 ml-6 flex flex-wrap items-center gap-2">
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={12}
+                placeholder="Tên, vd (P), (d)"
+                aria-label="Tên đồ thị"
+                className="w-36 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-sm focus:bg-white focus:outline-blue-500"
+              />
+              {/* Xem trước trên nền giấy sáng, giống khi vẽ */}
+              {preview && (
+                <span
+                  className="max-w-full overflow-x-auto rounded-lg bg-[#fff] px-2 py-1 text-sm"
+                  style={{ color }}
+                  dangerouslySetInnerHTML={{ __html: preview }}
+                />
+              )}
+            </div>
+          )}
+          {check('Bảng giá trị (5 cặp x, y)', showTable, setShowTable)}
+          {check('Điểm của bảng và nét đứt dóng lên hai trục', showTablePoints, setShowTablePoints)}
+          {usesTable && (
+            <div className="mb-1 ml-6">
+              <input
+                value={tableXs}
+                onChange={(e) => setTableXs(e.target.value)}
+                placeholder={autoXs ? `Tự chọn: ${autoXs}` : 'Tự chọn'}
+                aria-label="Các giá trị x của bảng"
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-sm focus:bg-white focus:outline-blue-500"
+              />
+              <p className="mt-0.5 text-[11px] text-slate-400">Để trống thì máy tự chọn giá trị x đẹp.</p>
+            </div>
+          )}
+          {check('Hệ trục Oxy đi kèm đồ thị', showAxes, setShowAxes)}
+          {check('Chấm hai đầu mút của đồ thị', showEndpoints, setShowEndpoints)}
+          <p className="mb-1 ml-6 text-[11px] text-slate-400">
+            Bỏ chọn: đường cong ló thêm một đoạn ở hai đầu. Chọn: vẽ đúng đoạn [a; b].
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-700">
+            Trục Oy từ
+            {[
+              { value: yFrom, set: setYFrom, name: 'Trục Oy từ' },
+              { value: yTo, set: setYTo, name: 'Trục Oy đến' },
+            ].map((field, i) => (
+              <React.Fragment key={field.name}>
+                {i === 1 && 'đến'}
+                <input
+                  value={field.value}
+                  onChange={(e) => field.set(e.target.value)}
+                  placeholder="Tự động"
+                  aria-label={field.name}
+                  className="w-24 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-sm focus:bg-white focus:outline-blue-500"
+                />
+              </React.Fragment>
+            ))}
+          </div>
+          <p className="mt-0.5 text-[11px] text-slate-400">
+            Để trống: đồ thị kéo dài quá (vd 1/x) tự được cắt gọn. Số nhập ở đây áp dụng cho mọi đồ thị chung hệ trục.
+          </p>
+        </fieldset>
 
         {error && <p className="mt-3 text-xs font-medium text-rose-600">{error}</p>}
 

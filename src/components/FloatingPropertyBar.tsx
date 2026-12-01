@@ -1,4 +1,8 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+/**
+ * Bảng thuộc tính của đối tượng đang chọn: một thanh nút gọn, đặt cố định ở mép trên (máy tính)
+ * hoặc mép dưới (điện thoại) bảng vẽ; mỗi nhóm tùy chọn mở trong một bảng nhỏ.
+ */
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GeoElement, SelectionAnchor, StrokeStyle } from '../types/geometry';
 import { computeAngleDetails } from '../utils/mathUtils';
 import {
@@ -8,11 +12,23 @@ import {
   ArrowDown,
   Edit3,
   EyeOff,
+  Ellipsis,
+  Link2,
+  Type,
+  Sigma,
+  Table2,
+  Check,
+  RotateCcw,
 } from 'lucide-react';
 
 interface FloatingPropertyBarProps {
   selectedElement: GeoElement | null;
-  position?: SelectionAnchor | null;
+  /** Số đối tượng đang chọn (nhiều đối tượng thì chỉ hiện các thao tác chung) */
+  selectedCount: number;
+  anchor?: SelectionAnchor | null;
+  /** Số chỗ cắt nhau chưa lấy điểm của đối tượng đang chọn */
+  crossingCount?: number;
+  onTakeCrossings?: () => void;
   onUpdateElement: (updated: Partial<GeoElement>) => void;
   onDeleteElement: () => void;
   onDuplicateElement: () => void;
@@ -25,16 +41,21 @@ interface FloatingPropertyBarProps {
   onHide?: () => void;
   /** Bề rộng phần bên phải đang bị khung chat che */
   rightInset?: number;
+  /** Báo chiều cao thanh đang chiếm ở mép dưới (để nút khác né ra) */
+  onBottomHeight?: (height: number) => void;
 }
 
+type Panel = 'color' | 'stroke' | 'fill' | 'label' | 'bind' | 'ticks' | 'ends' | 'arc' | 'more';
+type Dock = 'top' | 'bottom';
+
 const STROKE_COLORS = [
-  '#0f172a', // Slate Black
-  '#dc2626', // Red
-  '#2563eb', // Blue
-  '#16a34a', // Green
-  '#d97706', // Amber/Orange
-  '#9333ea', // Purple
-  '#db2777', // Pink
+  { label: 'Đen', value: '#0f172a' },
+  { label: 'Đỏ', value: '#dc2626' },
+  { label: 'Xanh dương', value: '#2563eb' },
+  { label: 'Xanh lá', value: '#16a34a' },
+  { label: 'Vàng cam', value: '#d97706' },
+  { label: 'Tím', value: '#9333ea' },
+  { label: 'Hồng', value: '#db2777' },
 ];
 
 const FILL_COLORS = [
@@ -47,9 +68,163 @@ const FILL_COLORS = [
   { label: 'Xám nhạt', value: 'rgba(100, 116, 139, 0.2)' },
 ];
 
+const CHECKER =
+  'linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)';
+
+const STYLES: { value: StrokeStyle; label: string; dash?: string }[] = [
+  { value: 'solid', label: 'Liền' },
+  { value: 'dashed', label: 'Đứt', dash: '6 4' },
+  { value: 'dotted', label: 'Chấm', dash: '1.5 4' },
+];
+
+const WIDTHS = [
+  { value: 1, label: 'Mảnh' },
+  { value: 1.5, label: 'Chuẩn' },
+  { value: 2.5, label: 'Vừa' },
+  { value: 4, label: 'Đậm' },
+];
+
+const typeName = (el: GeoElement) => {
+  switch (el.type) {
+    case 'point':
+      return 'Điểm';
+    case 'segment':
+      return 'Đoạn thẳng';
+    case 'line':
+      return el.isRay ? 'Tia' : 'Đường thẳng';
+    case 'circle':
+      return 'Đường tròn';
+    case 'polygon':
+      return 'Đa giác';
+    case 'angle':
+    case 'right_angle':
+      return 'Góc';
+    case 'latex':
+      return 'LaTeX';
+    case 'function':
+      return 'Đồ thị';
+    default:
+      return '';
+  }
+};
+
+/** Biểu tượng hai đường cắt nhau */
+const CrossIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+    <path d="M4 5l16 14M4 18l16-12" />
+    <circle cx="12" cy="12" r="3.2" fill="#f97316" stroke="none" />
+  </svg>
+);
+
+/** Biểu tượng điểm có nét đứt dóng xuống hai trục */
+const GuideIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+    <path d="M4 3v17h17" />
+    <path d="M4 8h12v12" strokeDasharray="2 3" />
+    <circle cx="16" cy="8" r="3" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+const BarButton: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  title: string;
+  onClick: () => void;
+  /** Bảng tùy chọn của nút đang mở */
+  expanded?: boolean;
+  /** Nút bật/tắt */
+  pressed?: boolean;
+  danger?: boolean;
+  badge?: number;
+}> = ({ icon, label, title, onClick, expanded, pressed, danger, badge }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={title}
+    aria-expanded={expanded}
+    aria-pressed={pressed}
+    className={`relative flex h-11 min-w-10 flex-col items-center justify-center gap-1 rounded-xl px-1 sm:min-w-11 sm:px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap transition-colors active:scale-95 ${
+      pressed
+        ? 'bg-blue-600 text-white'
+        : expanded
+        ? 'bg-blue-50 text-blue-700'
+        : danger
+        ? 'text-rose-600 hover:bg-rose-50'
+        : 'text-slate-700 hover:bg-slate-100'
+    }`}
+  >
+    <span className="flex h-[18px] items-center justify-center">{icon}</span>
+    {label}
+    {badge !== undefined && (
+      <span className="absolute -top-1 right-0 min-w-4 rounded-full bg-[#ea580c] px-1 py-0.5 text-[9px] font-bold text-[#fff]">{badge}</span>
+    )}
+  </button>
+);
+
+/** Một ô chọn trong bảng tùy chọn */
+const Choice: React.FC<{
+  on: boolean;
+  onClick: () => void;
+  title?: string;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ on, onClick, title, className = '', children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={title}
+    aria-pressed={on}
+    className={`flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+      on ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+    } ${className}`}
+  >
+    {children}
+  </button>
+);
+
+const Row: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <div>
+    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{title}</div>
+    <div className="flex flex-wrap gap-1.5">{children}</div>
+  </div>
+);
+
+const MenuRow: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  title?: string;
+  onClick: () => void;
+  checked?: boolean;
+}> = ({ icon, label, title, onClick, checked }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={title ?? label}
+    aria-pressed={checked}
+    className="flex min-h-10 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm text-slate-700 hover:bg-slate-100"
+  >
+    <span className="flex w-5 shrink-0 justify-center">{icon}</span>
+    <span className="flex-1 whitespace-nowrap">{label}</span>
+    {checked !== undefined && (
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+          checked ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'
+        }`}
+      >
+        {checked && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+      </span>
+    )}
+  </button>
+);
+
+const isNarrow = () => window.innerWidth < 640;
+
 export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
-  selectedElement,
-  position,
+  selectedElement: el,
+  selectedCount,
+  anchor,
+  crossingCount = 0,
+  onTakeCrossings,
   onUpdateElement,
   onDeleteElement,
   onDuplicateElement,
@@ -60,468 +235,504 @@ export const FloatingPropertyBar: React.FC<FloatingPropertyBarProps> = ({
   onRelease,
   onHide,
   rightInset = 0,
+  onBottomHeight,
 }) => {
-  // Đo kích thước thanh để đặt nó hẳn phía trên (hoặc dưới) đối tượng, không che mất hình
   const barRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0, area: 0, areaHeight: 0 });
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [dock, setDock] = useState<Dock>(() => (isNarrow() ? 'bottom' : 'top'));
+  /** Đang thao tác trên thanh: giữ nguyên chỗ, tránh thanh nhảy đi dưới ngón tay */
+  const usingBar = useRef(false);
+  const visible = selectedCount > 1 || !!el;
+
+  // Bấm ra ngoài hoặc nhấn Esc thì đóng bảng tùy chọn
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      usingBar.current = !!barRef.current?.contains(e.target as Node);
+      if (!usingBar.current) setPanel(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, []);
+  useEffect(() => {
+    if (!panel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setPanel(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [panel]);
+
+  // Chỗ mặc định bị đối tượng chiếm thì chuyển sang mép đối diện
   useLayoutEffect(() => {
     const bar = barRef.current;
-    if (!bar) return;
-    const next = {
-      width: bar.offsetWidth,
-      height: bar.offsetHeight,
-      area: bar.offsetParent?.clientWidth ?? 0,
-      areaHeight: bar.offsetParent?.clientHeight ?? 0,
-    };
-    if (
-      next.width !== size.width ||
-      next.height !== size.height ||
-      next.area !== size.area ||
-      next.areaHeight !== size.areaHeight
-    )
-      setSize(next);
+    if (!anchor || !bar || usingBar.current) return;
+    const area = bar.parentElement?.parentElement?.clientHeight ?? 0;
+    const zone = bar.offsetHeight + 20;
+    const prefer: Dock = isNarrow() ? 'bottom' : 'top';
+    const other: Dock = prefer === 'top' ? 'bottom' : 'top';
+    const hits = { top: anchor.top < zone, bottom: anchor.bottom > area - zone };
+    const coversSelected = prefer === 'top' && anchor.y < zone;
+    setDock(hits[prefer] && (!hits[other] || coversSelected) ? other : prefer);
+  }, [anchor]);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const narrowArea = (bar?.parentElement?.clientWidth ?? 0) < 900;
+    onBottomHeight?.(bar && dock === 'bottom' && narrowArea ? bar.offsetHeight : 0);
   });
+  useEffect(() => () => onBottomHeight?.(0), [onBottomHeight]);
 
-  if (!selectedElement) return null;
+  if (!visible) return null;
 
-  // Position calculation: ensure it stays within screen boundaries
-  // Điện thoại: thanh thuộc tính trải ngang phía trên chỗ vẽ, cuộn ngang được (không tràn màn hình)
-  const isCompact = window.innerWidth < 640;
-  // Ưu tiên: trên cả cụm hình → dưới cả cụm hình → sát đối tượng đang chọn
-  const barTop = (anchor: SelectionAnchor) => {
-    const above = anchor.top - size.height - 16;
-    if (above >= 8) return above;
-    const below = anchor.bottom + 20;
-    if (below + size.height <= size.areaHeight - 8) return below;
-    // Sát mép trên thì chuyển xuống dưới đối tượng
-    const near = anchor.y - size.height - 28;
-    return near >= 44 ? near : anchor.y + 48;
+  const toggle = (name: Panel) => setPanel((current) => (current === name ? null : name));
+  const update = (patch: object) => onUpdateElement(patch as Partial<GeoElement>);
+  const once = (action?: () => void) => () => {
+    setPanel(null);
+    action?.();
   };
 
-  const stylePos: React.CSSProperties = isCompact
-    ? { position: 'absolute', top: '8px', left: '8px', right: '8px' }
-    : position
+  const single = selectedCount > 1 ? null : el;
+  const isAngle = single?.type === 'angle' || single?.type === 'right_angle';
+  const hasStroke = !!single && single.type !== 'point' && single.type !== 'latex';
+  const hasFill = !!single && (single.type === 'circle' || single.type === 'polygon' || isAngle);
+  const fill = (single as { fill?: string } | null)?.fill ?? 'transparent';
+  const degrees =
+    single?.type === 'angle' || single?.type === 'right_angle'
+      ? computeAngleDetails(single.vx, single.vy, single.p1x, single.p1y, single.p2x, single.p2y, single.size || 24)
+      : null;
+  const bound = single?.type === 'point' && !!(single.def || single.attachedTo);
+
+  const panels: Partial<Record<Panel, () => React.ReactNode>> = single
     ? {
-        position: 'absolute',
-        left: `${Math.max(8, Math.min((size.area || window.innerWidth) - rightInset - size.width - 8, position.x - size.width / 2))}px`,
-        top: `${barTop(position)}px`,
-      }
-    : {
-        position: 'absolute',
-        top: '75px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-      };
-
-  const hasFill =
-    selectedElement.type === 'circle' ||
-    selectedElement.type === 'polygon' ||
-    selectedElement.type === 'angle' ||
-    selectedElement.type === 'right_angle';
-  const hasLabel = selectedElement.type === 'point';
-  const isLatex = selectedElement.type === 'latex';
-
-  return (
-    <div
-      ref={barRef}
-      style={isCompact ? stylePos : { ...stylePos, maxWidth: `min(46rem, calc(100% - ${rightInset + 16}px))` }}
-      className="sm:w-max sm:flex-wrap sm:gap-y-1.5 z-30 bg-white/98 text-slate-800 rounded-2xl shadow-xl border border-slate-200/90 backdrop-blur-md px-3.5 py-2 flex items-center gap-3 max-sm:overflow-x-auto max-sm:no-scrollbar max-sm:*:shrink-0 animate-in fade-in zoom-in-95 duration-150 select-none"
-    >
-      {/* Element Type badge */}
-      <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-1 border-r border-slate-200 pr-2">
-        {selectedElement.type === 'point' && 'Điểm'}
-        {selectedElement.type === 'segment' && 'Đoạn thẳng'}
-        {selectedElement.type === 'line' && (selectedElement.isRay ? 'Tia' : 'Đường thẳng')}
-        {selectedElement.type === 'circle' && 'Đường tròn'}
-        {selectedElement.type === 'polygon' && 'Đa giác'}
-        {(selectedElement.type === 'angle' || selectedElement.type === 'right_angle') && 'Ký hiệu góc'}
-        {selectedElement.type === 'latex' && 'LaTeX'}
-        {selectedElement.type === 'function' && 'Đồ thị'}
-      </span>
-
-      {selectedElement.type === 'function' && onEditFunction && (
-        <button
-          onClick={onEditFunction}
-          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200/60 transition-colors"
-          title="Sửa biểu thức, đoạn [a; b], hệ trục"
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          <span className="whitespace-nowrap">Sửa hàm số</span>
-        </button>
-      )}
-
-      {selectedElement.type === 'point' && (selectedElement.def || selectedElement.attachedTo) && onRelease && (
-        <button
-          onClick={onRelease}
-          className="px-2 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap"
-          title="Bỏ ràng buộc (trung điểm, giao điểm, điểm trượt...) để kéo điểm đi bất cứ đâu"
-        >
-          Thả tự do
-        </button>
-      )}
-
-      {/* Angle Degree & Arc Size Editor */}
-      {(selectedElement.type === 'angle' || selectedElement.type === 'right_angle') && (
-        <div className="flex items-center gap-2 border-r border-slate-200 pr-2">
-          {(() => {
-            const d = computeAngleDetails(
-              selectedElement.vx,
-              selectedElement.vy,
-              selectedElement.p1x,
-              selectedElement.p1y,
-              selectedElement.p2x,
-              selectedElement.p2y,
-              selectedElement.size || 24
-            );
-            return (
-              <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">
-                {d.isRightAngle ? '90° (Vuông)' : `${Math.round(d.degrees)}°`}
-              </span>
-            );
-          })()}
-          <div className="flex items-center gap-1">
-            <span className="text-xs font-medium text-slate-500">Cỡ:</span>
-            <select
-              value={selectedElement.size || 24}
-              onChange={(e) => onUpdateElement({ size: Number(e.target.value) })}
-              className="text-xs border border-slate-300 rounded px-1.5 py-0.5 bg-slate-50 font-medium"
-            >
-              <option value={16}>16px (Nhỏ)</option>
-              <option value={20}>20px (Vừa)</option>
-              <option value={24}>24px (Chuẩn)</option>
-              <option value={32}>32px (Lớn)</option>
-              <option value={40}>40px (Rất lớn)</option>
-            </select>
-          </div>
-          {/* Angle Arc Type diversity */}
-          <div className="flex items-center gap-1">
-            <span className="text-xs font-medium text-slate-500">Nét:</span>
-            <select
-              value={(selectedElement as any).arcType || 'single'}
-              onChange={(e) => onUpdateElement({ arcType: e.target.value as any })}
-              className="text-xs border border-slate-300 rounded px-1.5 py-0.5 bg-slate-50 font-semibold text-blue-700"
-              title="Đa dạng kiểu nét ký hiệu góc (Nét đơn, nét đôi, nét ba, nét gạch)"
-            >
-              <option value="single">1 Cung (Nét đơn)</option>
-              <option value="double">2 Cung (Nét đôi)</option>
-              <option value="triple">3 Cung (Nét ba)</option>
-              <option value="tick">1 Vạch gạch</option>
-              <option value="double_tick">2 Vạch gạch</option>
-            </select>
-          </div>
-        </div>
-      )}
-
-      {/* Ký hiệu đoạn bằng nhau: số gạch nhỏ ở giữa đoạn (các đoạn cùng số gạch là bằng nhau) */}
-      {selectedElement.type === 'segment' && (
-        <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
-          <span className="text-xs font-medium text-slate-500">Ký hiệu:</span>
-          {[0, 1, 2, 3].map((n) => (
-            <button
-              key={n}
-              onClick={() => onUpdateElement({ ticks: n } as Partial<GeoElement>)}
-              className={`w-7 h-6 text-xs font-bold rounded border ${
-                (selectedElement.ticks || 0) === n
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-              }`}
-              title={n === 0 ? 'Không ký hiệu' : `${n} gạch: đánh dấu các đoạn bằng nhau`}
-            >
-              {n === 0 ? '–' : '|'.repeat(n)}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Nhãn của tia / đường thẳng: tia Ox → "x"; đường thẳng xy → "x", "y"; đường thẳng d → "d" */}
-      {selectedElement.type === 'line' && (
-        <div className="flex items-center gap-1.5 border-r border-slate-200 pr-2">
-          <span className="text-xs font-medium text-slate-500">Nhãn:</span>
-          {!selectedElement.isRay && (
-            <input
-              type="text"
-              maxLength={3}
-              value={selectedElement.startLabel || ''}
-              onChange={(e) => onUpdateElement({ startLabel: e.target.value } as Partial<GeoElement>)}
-              placeholder="x"
-              className="w-8 px-1 py-0.5 text-xs font-bold italic font-serif text-center border border-slate-300 rounded bg-slate-50 focus:bg-white focus:outline-blue-500"
-              title="Nhãn ở đầu thứ nhất của đường thẳng (vd: x trong đường thẳng xy). Để trống nếu chỉ cần một nhãn."
-            />
-          )}
-          <input
-            type="text"
-            maxLength={3}
-            value={selectedElement.endLabel || ''}
-            onChange={(e) => onUpdateElement({ endLabel: e.target.value } as Partial<GeoElement>)}
-            placeholder={selectedElement.isRay ? 'x' : 'd'}
-            className="w-8 px-1 py-0.5 text-xs font-bold italic font-serif text-center border border-slate-300 rounded bg-slate-50 focus:bg-white focus:outline-blue-500"
-            title={selectedElement.isRay ? 'Nhãn tia (vd: x trong tia Ox)' : 'Nhãn đường thẳng (vd: d, hoặc y trong đường thẳng xy)'}
-          />
-          <button
-            onClick={() => onUpdateElement({ isRay: !selectedElement.isRay } as Partial<GeoElement>)}
-            className="px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
-            title="Chuyển giữa đường thẳng và tia"
-          >
-            {selectedElement.isRay ? '→ Đường thẳng' : '→ Tia'}
-          </button>
-        </div>
-      )}
-
-      {/* Point Label Editor & Individual Label Styling */}
-      {hasLabel && (
-        <div className="flex items-center gap-1.5 border-r border-slate-200 pr-2">
-          <span className="text-xs font-medium text-slate-500">Tên:</span>
-          <input
-            type="text"
-            maxLength={4}
-            value={selectedElement.label || ''}
-            onChange={(e) => onUpdateElement({ label: e.target.value })}
-            className="w-10 px-1 py-0.5 text-xs font-bold text-center border border-slate-300 rounded bg-slate-50 focus:bg-white focus:outline-blue-500"
-            title="Đổi tên điểm (A, B, O...)"
-          />
-          {/* Individual label font size */}
-          <select
-            value={selectedElement.labelFontSize || ''}
-            onChange={(e) =>
-              onUpdateElement({
-                labelFontSize: e.target.value ? Number(e.target.value) : undefined,
-              })
-            }
-            className="text-xs border border-slate-300 rounded px-1 py-0.5 bg-slate-50 font-medium"
-            title="Cỡ chữ nhãn riêng điểm này"
-          >
-            <option value="">Cỡ: Mặc định</option>
-            <option value="12">12px (Nhỏ)</option>
-            <option value="15">15px (Chuẩn)</option>
-            <option value="18">18px (Lớn)</option>
-            <option value="22">22px (Rất lớn)</option>
-          </select>
-          {/* Individual label font style */}
-          <select
-            value={selectedElement.labelFontStyle || ''}
-            onChange={(e) =>
-              onUpdateElement({
-                labelFontStyle: e.target.value ? e.target.value : undefined,
-              })
-            }
-            className="text-xs border border-slate-300 rounded px-1 py-0.5 bg-slate-50 italic font-medium"
-            title="Kiểu dáng nhãn riêng điểm này"
-          >
-            <option value="">Kiểu: Mặc định</option>
-            <option value="italic bold">In nghiêng đậm (A)</option>
-            <option value="italic">In nghiêng (A)</option>
-            <option value="bold">In đậm (A)</option>
-            <option value="normal">Bình thường (A)</option>
-          </select>
-        </div>
-      )}
-
-      {/* Point Constraint Mode: Đặc tính 1 (Trượt) vs Đặc tính 2 (Khóa dính / Đổi bán kính) */}
-      {selectedElement.type === 'point' && !selectedElement.def && (
-        <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
-          <span className="text-xs font-medium text-slate-500">Đặc tính:</span>
-          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
-            <button
-              onClick={() => onUpdateElement({ constraintMode: 'attached' })}
-              className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${
-                (selectedElement.constraintMode || 'attached') === 'attached'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-              title="Đặc tính 1 (Mặc định): Điểm trượt tự do / bám theo đối tượng chính"
-            >
-              1: Điểm trượt
-            </button>
-            <button
-              onClick={() => onUpdateElement({ constraintMode: 'control' })}
-              className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${
-                selectedElement.constraintMode === 'control'
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-              title="Đặc tính 2: Khóa dính / Điều khiển hình (kéo điểm làm thay đổi bán kính đường tròn hoặc kéo co dãn hình)"
-            >
-              2: Khóa / Đổi bán kính
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* LaTeX Edit Button */}
-      {isLatex && onEditLatex && (
-        <button
-          onClick={onEditLatex}
-          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200/60 transition-colors"
-          title="Chỉnh sửa công thức LaTeX"
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          <span>Sửa công thức</span>
-        </button>
-      )}
-
-      {/* Stroke Color Picker */}
-      <div className="flex items-center gap-1.5 border-r border-slate-200 pr-2">
-        <span className="text-xs font-medium text-slate-500">Nét:</span>
-        <div className="flex items-center gap-1">
-          {STROKE_COLORS.map((c) => (
-            <button
-              key={c}
-              onClick={() => onUpdateElement({ stroke: c })}
-              style={{ backgroundColor: c }}
-              className={`w-5 h-5 rounded-full transition-all ${
-                selectedElement.stroke === c
-                  ? 'ring-2 ring-blue-500 ring-offset-1 scale-110 shadow-sm'
-                  : 'hover:scale-105 opacity-80 hover:opacity-100'
-              }`}
-            />
-          ))}
-          {/* Custom color input */}
-          <input
-            type="color"
-            value={selectedElement.stroke || '#0f172a'}
-            onChange={(e) => onUpdateElement({ stroke: e.target.value })}
-            className="w-5 h-5 rounded-full cursor-pointer p-0 border-0 bg-transparent"
-            title="Chọn màu khác"
-          />
-        </div>
-      </div>
-
-      {/* Stroke Style: Solid, Dashed, Dotted */}
-      <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
-        {(['solid', 'dashed', 'dotted'] as StrokeStyle[]).map((style) => (
-          <button
-            key={style}
-            onClick={() => onUpdateElement({ strokeStyle: style })}
-            title={
-              style === 'solid'
-                ? 'Nét liền'
-                : style === 'dashed'
-                ? 'Nét đứt'
-                : 'Nét chấm'
-            }
-            className={`px-2 py-1 text-xs font-medium rounded-lg transition-colors flex items-center ${
-              selectedElement.strokeStyle === style
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {style === 'solid' && '— Liền'}
-            {style === 'dashed' && '- - Đứt'}
-            {style === 'dotted' && '··· Chấm'}
-          </button>
-        ))}
-      </div>
-
-      {/* Stroke Width Selector: Mảnh, Vừa, Đậm */}
-      <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
-        {[1, 1.5, 2.5, 4].map((w) => (
-          <button
-            key={w}
-            onClick={() => onUpdateElement({ strokeWidth: w })}
-            title={
-              w === 1
-                ? 'Nét mảnh: 1px'
-                : w === 1.5
-                ? 'Nét chuẩn: 1.5px'
-                : w === 2.5
-                ? 'Nét vừa: 2.5px'
-                : 'Nét đậm: 4px'
-            }
-            className={`w-6 h-6 flex items-center justify-center rounded-md text-xs font-bold transition-colors ${
-              selectedElement.strokeWidth === w
-                ? 'bg-slate-800 text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <div
-              style={{
-                width: '12px',
-                height: `${w}px`,
-                backgroundColor: 'currentColor',
-                borderRadius: '1px',
-              }}
-            />
-          </button>
-        ))}
-      </div>
-
-      {/* Fill Color (if circle or polygon) */}
-      {hasFill && (
-        <div className="flex items-center gap-1.5 border-r border-slate-200 pr-2">
-          <span className="text-xs font-medium text-slate-500">Tô:</span>
-          <div className="flex items-center gap-1">
-            {FILL_COLORS.map((f) => (
+        color: () => (
+          <Row title={single.type === 'point' ? 'Màu điểm' : 'Màu nét'}>
+            {STROKE_COLORS.map((c) => (
               <button
-                key={f.value}
-                onClick={() => onUpdateElement({ fill: f.value } as any)}
-                title={f.label}
-                style={{
-                  backgroundColor: f.value === 'transparent' ? '#fff' : f.value,
-                  backgroundImage:
-                    f.value === 'transparent'
-                      ? 'linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)'
-                      : undefined,
-                  backgroundSize: '6px 6px',
-                }}
-                className={`w-5 h-5 rounded-full border border-slate-300 transition-all ${
-                  (selectedElement as any).fill === f.value
-                    ? 'ring-2 ring-blue-500 ring-offset-1 scale-110 shadow-sm'
-                    : 'hover:scale-105'
+                key={c.value}
+                type="button"
+                title={c.label}
+                aria-pressed={single.stroke === c.value}
+                onClick={() => update({ stroke: c.value })}
+                style={{ backgroundColor: c.value }}
+                className={`h-9 w-9 rounded-full border border-slate-300 ${
+                  single.stroke === c.value ? 'ring-2 ring-blue-500 ring-offset-2' : 'hover:scale-105'
                 }`}
               />
             ))}
+            <input
+              type="color"
+              value={/^#[0-9a-f]{6}$/i.test(single.stroke) ? single.stroke : '#0f172a'}
+              onChange={(e) => update({ stroke: e.target.value })}
+              className="h-9 w-9 cursor-pointer rounded-full border-0 bg-transparent p-0"
+              title="Chọn màu khác"
+            />
+          </Row>
+        ),
+        stroke: () => (
+          <div className="space-y-2">
+            <Row title="Kiểu nét">
+              {STYLES.map((s) => (
+                <Choice key={s.value} on={single.strokeStyle === s.value} onClick={() => update({ strokeStyle: s.value })} title={`Nét ${s.label.toLowerCase()}`}>
+                  <svg width="22" height="6" aria-hidden="true">
+                    <line x1="1" y1="3" x2="21" y2="3" stroke="currentColor" strokeWidth="2.5" strokeDasharray={s.dash} strokeLinecap="round" />
+                  </svg>
+                  {s.label}
+                </Choice>
+              ))}
+            </Row>
+            <Row title="Độ đậm">
+              {WIDTHS.map((w) => (
+                <Choice key={w.value} on={single.strokeWidth === w.value} onClick={() => update({ strokeWidth: w.value })} title={`Nét ${w.label.toLowerCase()}: ${w.value}px`}>
+                  <span className="inline-block w-4 rounded-sm bg-current" style={{ height: w.value }} />
+                  {w.label}
+                </Choice>
+              ))}
+            </Row>
           </div>
+        ),
+        fill: () => (
+          <Row title="Màu tô">
+            {FILL_COLORS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                title={f.label}
+                aria-pressed={fill === f.value}
+                onClick={() => update({ fill: f.value })}
+                style={{
+                  backgroundColor: f.value === 'transparent' ? '#fff' : f.value,
+                  backgroundImage: f.value === 'transparent' ? CHECKER : undefined,
+                  backgroundSize: '8px 8px',
+                }}
+                className={`h-9 w-9 rounded-full border border-slate-300 ${
+                  fill === f.value ? 'ring-2 ring-blue-500 ring-offset-2' : 'hover:scale-105'
+                }`}
+              />
+            ))}
+          </Row>
+        ),
+        label: () =>
+          single.type === 'point' && (
+            <div className="space-y-2">
+              <Row title="Cỡ chữ tên điểm">
+                {[undefined, 12, 15, 18, 22].map((size) => (
+                  <Choice key={size ?? 0} on={single.labelFontSize === size} onClick={() => update({ labelFontSize: size })}>
+                    {size ?? 'Mặc định'}
+                  </Choice>
+                ))}
+              </Row>
+              <Row title="Kiểu chữ">
+                {[
+                  { value: undefined, text: 'Mặc định', css: '', title: 'Theo định dạng chung' },
+                  { value: 'italic bold', text: 'A', css: 'font-serif italic font-bold text-base', title: 'In nghiêng đậm' },
+                  { value: 'italic', text: 'A', css: 'font-serif italic font-normal text-base', title: 'In nghiêng' },
+                  { value: 'bold', text: 'A', css: 'font-serif font-bold text-base', title: 'In đậm' },
+                  { value: 'normal', text: 'A', css: 'font-serif font-normal text-base', title: 'Bình thường' },
+                ].map((s) => (
+                  <Choice key={s.value ?? ''} on={single.labelFontStyle === s.value} onClick={() => update({ labelFontStyle: s.value })} title={s.title}>
+                    <span className={s.css}>{s.text}</span>
+                  </Choice>
+                ))}
+              </Row>
+            </div>
+          ),
+        bind: () =>
+          single.type === 'point' && (
+            <div className="w-64 space-y-2">
+              {!single.def && (
+                <Row title="Đặc tính điểm">
+                  <Choice
+                    on={(single.constraintMode || 'attached') === 'attached'}
+                    onClick={() => update({ constraintMode: 'attached' })}
+                    title="Điểm trượt tự do / bám theo đối tượng chính"
+                    className="w-full"
+                  >
+                    1: Điểm trượt
+                  </Choice>
+                  <Choice
+                    on={single.constraintMode === 'control'}
+                    onClick={() => update({ constraintMode: 'control' })}
+                    title="Kéo điểm làm thay đổi bán kính đường tròn hoặc co giãn hình"
+                    className="w-full"
+                  >
+                    2: Khóa / Đổi bán kính
+                  </Choice>
+                </Row>
+              )}
+              {bound && onRelease && (
+                <>
+                  <p className="text-xs text-slate-500">
+                    {single.def
+                      ? 'Điểm đang phụ thuộc vào hình khác.'
+                      : single.constraintMode === 'control'
+                      ? 'Điểm đang khóa vào một hình.'
+                      : 'Điểm đang trượt trên một đường.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={once(onRelease)}
+                    title="Bỏ ràng buộc (trung điểm, giao điểm, điểm trượt...) để kéo điểm đi bất cứ đâu"
+                    className="w-full rounded-lg border border-blue-200 bg-blue-50 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                  >
+                    Thả tự do
+                  </button>
+                </>
+              )}
+            </div>
+          ),
+        ticks: () =>
+          single.type === 'segment' && (
+            <Row title="Đánh dấu đoạn bằng nhau">
+              {[0, 1, 2, 3].map((n) => (
+                <Choice
+                  key={n}
+                  on={(single.ticks || 0) === n}
+                  onClick={() => update({ ticks: n })}
+                  title={n === 0 ? 'Không ký hiệu' : `${n} gạch: đánh dấu các đoạn bằng nhau`}
+                  className="w-12"
+                >
+                  {n === 0 ? '–' : '|'.repeat(n)}
+                </Choice>
+              ))}
+            </Row>
+          ),
+        ends: () =>
+          single.type === 'line' && (
+            <div className="space-y-2">
+              <Row title={single.isRay ? 'Tên tia' : 'Tên đường thẳng'}>
+                {!single.isRay && (
+                  <input
+                    type="text"
+                    maxLength={3}
+                    value={single.startLabel || ''}
+                    onChange={(e) => update({ startLabel: e.target.value })}
+                    placeholder="x"
+                    aria-label="Tên đầu thứ nhất"
+                    className="h-9 w-14 rounded-lg border border-slate-300 bg-slate-50 text-center font-serif text-base font-bold italic focus:bg-white focus:outline-blue-500"
+                    title="Nhãn ở đầu thứ nhất (vd: x trong đường thẳng xy). Để trống nếu chỉ cần một nhãn."
+                  />
+                )}
+                <input
+                  type="text"
+                  maxLength={3}
+                  value={single.endLabel || ''}
+                  onChange={(e) => update({ endLabel: e.target.value })}
+                  placeholder={single.isRay ? 'x' : 'd'}
+                  aria-label="Tên đầu thứ hai"
+                  className="h-9 w-14 rounded-lg border border-slate-300 bg-slate-50 text-center font-serif text-base font-bold italic focus:bg-white focus:outline-blue-500"
+                  title={single.isRay ? 'Nhãn tia (vd: x trong tia Ox)' : 'Nhãn đường thẳng (vd: d, hoặc y trong đường thẳng xy)'}
+                />
+                <Choice on={false} onClick={() => update({ isRay: !single.isRay })} title="Chuyển giữa đường thẳng và tia">
+                  {single.isRay ? '→ Đường thẳng' : '→ Tia'}
+                </Choice>
+              </Row>
+            </div>
+          ),
+        arc: () =>
+          (single.type === 'angle' || single.type === 'right_angle') && (
+            <div className="w-72 space-y-2">
+              <Row title="Kiểu ký hiệu">
+                {[
+                  { value: 'single', text: '1 cung' },
+                  { value: 'double', text: '2 cung' },
+                  { value: 'triple', text: '3 cung' },
+                  { value: 'tick', text: '1 gạch' },
+                  { value: 'double_tick', text: '2 gạch' },
+                ].map((a) => (
+                  <Choice
+                    key={a.value}
+                    on={((single as { arcType?: string }).arcType || 'single') === a.value}
+                    onClick={() => update({ arcType: a.value })}
+                  >
+                    {a.text}
+                  </Choice>
+                ))}
+              </Row>
+              <Row title="Cỡ ký hiệu">
+                {[16, 20, 24, 32, 40].map((size) => (
+                  <Choice key={size} on={(single.size || 24) === size} onClick={() => update({ size })}>
+                    {size}
+                  </Choice>
+                ))}
+              </Row>
+            </div>
+          ),
+        more: () => (
+          <div className="w-56">
+            {single.type === 'function' && (
+              <>
+                <MenuRow icon={<span className="font-serif text-xs italic">Oxy</span>} label="Hệ trục Oxy" checked={single.showAxes !== false} onClick={() => update({ showAxes: single.showAxes === false })} />
+                <MenuRow icon={<span className="text-base leading-none">•</span>} label="Chấm hai đầu mút" checked={!!single.showEndpoints} onClick={() => update({ showEndpoints: !single.showEndpoints })} />
+                {(single.tableOffset || single.formulaOffset) && (
+                  <MenuRow
+                    icon={<RotateCcw className="h-4 w-4" />}
+                    label="Đặt lại chỗ bảng, công thức"
+                    onClick={once(() => update({ tableOffset: undefined, formulaOffset: undefined }))}
+                  />
+                )}
+                <div className="my-1 border-t border-slate-100" />
+              </>
+            )}
+            <MenuRow icon={<ArrowUp className="h-4 w-4" />} label="Đưa lên trên cùng" onClick={once(onBringToFront)} />
+            <MenuRow icon={<ArrowDown className="h-4 w-4" />} label="Đưa xuống dưới cùng" onClick={once(onSendToBack)} />
+            {onHide && (
+              <MenuRow
+                icon={<EyeOff className="h-4 w-4" />}
+                label="Ẩn đối tượng"
+                title="Ẩn đối tượng (hình liên kết với nó vẫn giữ nguyên)"
+                onClick={once(onHide)}
+              />
+            )}
+            <MenuRow icon={<Copy className="h-4 w-4" />} label="Nhân bản đối tượng" onClick={once(onDuplicateElement)} />
+          </div>
+        ),
+      }
+    : {};
+  const content = panel ? panels[panel]?.() : null;
+
+  return (
+    <div
+      // Khung định vị: giữa phần bảng vẽ đang nhìn thấy, không chặn thao tác vẽ xung quanh
+      className={`pointer-events-none absolute left-0 z-[15] flex justify-center px-2 ${dock === 'top' ? 'top-2' : 'bottom-2'}`}
+      style={{ right: rightInset }}
+    >
+      <div ref={barRef} data-testid="property-bar" className="pointer-events-auto relative max-w-full select-none">
+        <div
+          role="toolbar"
+          aria-label="Thuộc tính đối tượng"
+          className="flex flex-wrap items-center justify-center rounded-2xl border sm:gap-0.5 border-slate-200 bg-white p-1 text-slate-800 shadow-lg"
+        >
+          <span className="flex flex-col items-center justify-center px-1 text-center text-[11px] font-bold leading-tight text-blue-700 sm:px-1.5">
+            {single ? (
+              <>
+                <span className="max-w-14 sm:max-w-16">{typeName(single)}</span>
+                {degrees && <span className="text-slate-800">{degrees.isRightAngle ? '90°' : `${Math.round(degrees.degrees)}°`}</span>}
+              </>
+            ) : (
+              <span>{selectedCount} đối tượng</span>
+            )}
+          </span>
+
+          {single?.type === 'point' && (
+            <input
+              type="text"
+              maxLength={4}
+              value={single.label || ''}
+              onChange={(e) => update({ label: e.target.value })}
+              aria-label="Tên điểm"
+              className="h-10 w-12 rounded-xl border border-slate-300 bg-slate-50 text-center text-base font-bold focus:bg-white focus:outline-blue-500"
+              title="Đổi tên điểm (A, B, O...)"
+            />
+          )}
+
+          {single?.type === 'function' && onEditFunction && (
+            <BarButton icon={<Edit3 className="h-[18px] w-[18px]" />} label="Sửa" title="Sửa hàm số: biểu thức, đoạn [a; b], tên, giá trị bảng" onClick={once(onEditFunction)} />
+          )}
+          {single?.type === 'function' && (
+            <>
+              <BarButton
+                icon={<Sigma className="h-[18px] w-[18px]" />}
+                label="Công thức"
+                title="Ẩn/hiện công thức hàm số trên đồ thị"
+                pressed={!!single.showFormula}
+                onClick={once(() => update({ showFormula: !single.showFormula }))}
+              />
+              <BarButton
+                icon={<Table2 className="h-[18px] w-[18px]" />}
+                label="Bảng"
+                title="Ẩn/hiện bảng giá trị"
+                pressed={!!single.showTable}
+                onClick={once(() => update({ showTable: !single.showTable }))}
+              />
+              <BarButton
+                icon={<GuideIcon />}
+                label="Điểm dóng"
+                title="Ẩn/hiện các điểm của bảng và nét đứt dóng lên hai trục"
+                pressed={!!single.showTablePoints}
+                onClick={once(() => update({ showTablePoints: !single.showTablePoints }))}
+              />
+              {/* Điện thoại: xuống hàng sau nhóm nút ẩn/hiện của đồ thị */}
+              <span className="h-0 basis-full sm:hidden" />
+            </>
+          )}
+          {single?.type === 'latex' && onEditLatex && (
+            <BarButton icon={<Edit3 className="h-[18px] w-[18px]" />} label="Sửa" title="Chỉnh sửa công thức LaTeX" onClick={once(onEditLatex)} />
+          )}
+
+          {single && (
+            <BarButton
+              icon={<span className="h-[18px] w-[18px] rounded-full border-2 border-white shadow ring-1 ring-slate-300" style={{ backgroundColor: single.stroke }} />}
+              label="Màu"
+              title="Đổi màu"
+              expanded={panel === 'color'}
+              onClick={() => toggle('color')}
+            />
+          )}
+          {hasStroke && (
+            <BarButton
+              icon={
+                <svg width="20" height="14" aria-hidden="true" stroke="currentColor">
+                  <line x1="1" y1="3" x2="19" y2="3" strokeWidth="2.5" />
+                  <line x1="1" y1="11" x2="19" y2="11" strokeWidth="2" strokeDasharray="4 3" />
+                </svg>
+              }
+              label="Nét"
+              title="Kiểu nét và độ đậm"
+              expanded={panel === 'stroke'}
+              onClick={() => toggle('stroke')}
+            />
+          )}
+          {hasFill && (
+            <BarButton
+              icon={
+                <span
+                  className="h-[18px] w-[18px] rounded-md border border-slate-400"
+                  style={{
+                    backgroundColor: fill === 'transparent' ? '#fff' : fill,
+                    backgroundImage: fill === 'transparent' ? CHECKER : undefined,
+                    backgroundSize: '6px 6px',
+                  }}
+                />
+              }
+              label="Tô"
+              title="Màu tô"
+              expanded={panel === 'fill'}
+              onClick={() => toggle('fill')}
+            />
+          )}
+          {single?.type === 'point' && (
+            <>
+              <BarButton icon={<Type className="h-[18px] w-[18px]" />} label="Chữ" title="Cỡ và kiểu chữ tên điểm" expanded={panel === 'label'} onClick={() => toggle('label')} />
+              {(!single.def || (bound && onRelease)) && (
+                <BarButton
+                  icon={<Link2 className="h-[18px] w-[18px]" />}
+                  label="Ràng buộc"
+                  title="Điểm trượt, khóa điểm, thả tự do"
+                  expanded={panel === 'bind'}
+                  onClick={() => toggle('bind')}
+                />
+              )}
+            </>
+          )}
+          {single?.type === 'segment' && (
+            <BarButton
+              icon={<span className="text-sm font-black">{'|'.repeat(single.ticks || 2)}</span>}
+              label="Ký hiệu"
+              title="Gạch đánh dấu các đoạn bằng nhau"
+              expanded={panel === 'ticks'}
+              onClick={() => toggle('ticks')}
+            />
+          )}
+          {single?.type === 'line' && (
+            <BarButton
+              icon={<span className="font-serif text-sm font-bold italic">{single.endLabel || 'xy'}</span>}
+              label="Tên"
+              title="Tên đường thẳng, đổi đường thẳng / tia"
+              expanded={panel === 'ends'}
+              onClick={() => toggle('ends')}
+            />
+          )}
+          {isAngle && (
+            <BarButton icon={<span className="text-lg leading-none">∠</span>} label="Cung" title="Kiểu và cỡ ký hiệu góc" expanded={panel === 'arc'} onClick={() => toggle('arc')} />
+          )}
+
+          {crossingCount > 0 && onTakeCrossings && (
+            <BarButton
+              icon={<CrossIcon />}
+              label="Giao điểm"
+              title={selectedCount > 1 ? 'Lấy giao điểm của các đối tượng đang chọn' : 'Lấy mọi giao điểm của đối tượng này với hình khác'}
+              badge={crossingCount}
+              onClick={once(onTakeCrossings)}
+            />
+          )}
+
+          {single ? (
+            <BarButton icon={<Ellipsis className="h-[18px] w-[18px]" />} label="Khác" title="Thứ tự, ẩn, nhân bản" expanded={panel === 'more'} onClick={() => toggle('more')} />
+          ) : (
+            <BarButton icon={<Copy className="h-[18px] w-[18px]" />} label="Nhân bản" title="Nhân bản đối tượng" onClick={onDuplicateElement} />
+          )}
+          <BarButton
+            icon={<Trash2 className="h-[18px] w-[18px]" />}
+            label="Xóa"
+            title="Xóa đối tượng (Phím Delete hoặc Backspace)"
+            danger
+            onClick={onDeleteElement}
+          />
         </div>
-      )}
 
-      {/* Layer Actions: Front / Back */}
-      <div className="flex items-center gap-0.5 border-r border-slate-200 pr-2">
-        <button
-          onClick={onBringToFront}
-          title="Đưa lên trên cùng"
-          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-        >
-          <ArrowUp className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={onSendToBack}
-          title="Đưa xuống dưới cùng"
-          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-        >
-          <ArrowDown className="w-3.5 h-3.5" />
-        </button>
+        {content && (
+          <div
+            data-testid="property-panel"
+            className={`absolute left-1/2 z-10 max-h-[45vh] w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2.5 text-slate-800 shadow-xl ${
+              dock === 'top' ? 'top-full mt-2' : 'bottom-full mb-2'
+            }`}
+          >
+            {content}
+          </div>
+        )}
       </div>
-
-      {onHide && (
-        <button
-          onClick={onHide}
-          title="Ẩn đối tượng (hình liên kết với nó vẫn giữ nguyên)"
-          aria-label="Ẩn đối tượng"
-          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-        >
-          <EyeOff className="w-4 h-4" />
-        </button>
-      )}
-
-      {/* Duplicate Button */}
-      <button
-        onClick={onDuplicateElement}
-        title="Nhân bản đối tượng"
-        className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-      >
-        <Copy className="w-4 h-4" />
-      </button>
-
-      {/* Delete Button (with Delete key hint) */}
-      <button
-        onClick={onDeleteElement}
-        title="Xóa đối tượng (Phím Delete hoặc Backspace)"
-        className="flex items-center gap-1 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-rose-200/80 active:scale-95"
-      >
-        <Trash2 className="w-3.5 h-3.5" />
-        <span>Xóa</span>
-        <span className="text-[10px] text-rose-400 font-normal">Del</span>
-      </button>
     </div>
   );
 };

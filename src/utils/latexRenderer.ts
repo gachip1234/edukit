@@ -25,6 +25,12 @@ function getHiddenContainer(): HTMLDivElement {
   return hiddenContainer;
 }
 
+/** Kích thước ảnh công thức đã dựng (nếu có) — để tính vùng xuất ảnh */
+export function cachedLatexSize(latex: string, fontSize: number, color: string) {
+  const hit = renderCache.get(`${latex}__${fontSize}__${color}`);
+  return hit ? { width: hit.width, height: hit.height } : null;
+}
+
 export async function renderLatexToImage(
   latex: string,
   fontSize: number = 20,

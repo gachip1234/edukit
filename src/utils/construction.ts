@@ -8,18 +8,26 @@ import type {
   PointElement,
 } from '../types/geometry';
 import { circumcircle, computeBindings, intersectionsOf, projectOnLine, solve, type Vec } from './dynamicGeometry';
+import { crossingNear, findCrossings, type Crossing } from './crossings';
+import { axesAt, graphGeometry } from './functionGraph';
 import { findPointNear, findSnapTarget, getNextAvailableLabel } from './mathUtils';
 
 /** Khoảng cách (px) để bấm trúng một điểm / một đường */
 export const POINT_REACH = 12;
 const CURVE_REACH = 10;
+/** Khoảng cách (px) để hút vào chỗ hai đối tượng cắt nhau */
+export const CROSSING_REACH = 11;
 
 export interface CurveHit {
   id: string;
   edge?: number;
-  kind: 'segment' | 'line' | 'polygon' | 'circle';
+  axis?: 'x' | 'y';
+  kind: 'segment' | 'line' | 'polygon' | 'circle' | 'graph' | 'axis';
   dist: number;
 }
+
+/** Đường thẳng "dựng được" trung điểm / đường vuông góc */
+export const isStraight = (kind: CurveHit['kind']) => kind === 'segment' || kind === 'line' || kind === 'polygon';
 
 export interface Built {
   elements: GeoElement[];
@@ -30,7 +38,7 @@ export type BuildResult = Built | { error: string };
 
 export const visibleElements = (elements: GeoElement[]) => elements.filter((e) => !e.hidden);
 
-/** Đường (đoạn, đường thẳng, cạnh đa giác, đường tròn) gần chỗ bấm nhất */
+/** Đường (đoạn, đường thẳng, cạnh đa giác, đường tròn, đồ thị, trục tọa độ) gần chỗ bấm nhất */
 export function curveAt(pos: Vec, elements: GeoElement[], range = CURVE_REACH): CurveHit | null {
   let best: CurveHit | null = null;
   const offer = (hit: CurveHit) => {
@@ -61,6 +69,20 @@ export function curveAt(pos: Vec, elements: GeoElement[], range = CURVE_REACH): 
         );
         offer({ id: el.id, edge, kind: 'polygon', dist });
       }
+    } else if (el.type === 'function') {
+      for (const branch of graphGeometry(el, elements).branches) {
+        for (let i = 0; i + 3 < branch.length; i += 2) {
+          const dist = toSegment({ x: branch[i], y: branch[i + 1] }, { x: branch[i + 2], y: branch[i + 3] }, 0, 1);
+          offer({ id: el.id, kind: 'graph', dist });
+        }
+      }
+      const axes = axesAt(el, elements);
+      if (axes) {
+        const x = toSegment({ x: axes.left, y: el.oy }, { x: axes.right, y: el.oy }, 0, 1);
+        const y = toSegment({ x: el.ox, y: axes.top }, { x: el.ox, y: axes.bottom }, 0, 1);
+        offer({ id: el.id, axis: 'x', kind: 'axis', dist: x });
+        offer({ id: el.id, axis: 'y', kind: 'axis', dist: y });
+      }
     }
   }
   return best;
@@ -71,6 +93,8 @@ export function snapPosition(pos: Vec, elements: GeoElement[]): { x: number; y: 
   const visible = visibleElements(elements);
   const point = findPointNear(visible, pos, POINT_REACH);
   if (point) return { x: point.x, y: point.y, hit: point.label ? `điểm ${point.label}` : 'điểm' };
+  const crossing = crossingNear(visible, pos, CROSSING_REACH);
+  if (crossing) return { x: crossing.x, y: crossing.y, hit: 'giao điểm' };
   const snap = findSnapTarget(pos, visible, CURVE_REACH);
   if (snap) return { x: snap.x, y: snap.y, hit: snap.desc.toLowerCase() };
   return { x: pos.x, y: pos.y };
@@ -117,10 +141,18 @@ export class Sketch {
     return findPointNear(visibleElements(this.list), pos, range);
   }
 
-  /** Điểm tại chỗ bấm: dùng lại điểm sẵn có, gắn lên đường gần đó, hoặc tạo điểm tự do */
+  /** Điểm tại chỗ hai đối tượng cắt nhau (đi theo khi hình thay đổi) */
+  crossing(c: Crossing): PointElement | null {
+    return this.derived({ kind: 'intersection', first: c.first, second: c.second, index: c.index });
+  }
+
+  /** Điểm tại chỗ bấm: dùng lại điểm sẵn có, lấy giao điểm, gắn lên đường gần đó, hoặc tạo điểm tự do */
   point(pos: Vec): PointElement {
     const existing = this.existingPoint(pos);
     if (existing) return existing;
+    const crossing = crossingNear(this.list, pos, CROSSING_REACH);
+    const joint = crossing && this.crossing(crossing);
+    if (joint) return joint;
     const snap = findSnapTarget(pos, visibleElements(this.list), CURVE_REACH);
     if (snap) return this.newPoint(snap, { attachedTo: snap.attachedTo, constraintMode: 'attached' });
     return this.newPoint(pos);
@@ -306,10 +338,12 @@ export function buildCircumcircle(elements: GeoElement[], picks: [Vec, Vec, Vec]
 }
 
 export function buildIntersection(elements: GeoElement[], first: CurveHit, second: CurveHit): BuildResult {
-  if (first.id === second.id && first.edge === second.edge) return { error: 'Hãy chọn hai đường khác nhau.' };
+  if (first.id === second.id && first.edge === second.edge && first.axis === second.axis) {
+    return { error: 'Hãy chọn hai đường khác nhau.' };
+  }
   const sketch = new Sketch(elements);
-  const a: CurveRef = { id: first.id, edge: first.edge };
-  const b: CurveRef = { id: second.id, edge: second.edge };
+  const a: CurveRef = { id: first.id, edge: first.edge, axis: first.axis };
+  const b: CurveRef = { id: second.id, edge: second.edge, axis: second.axis };
   const hits = intersectionsOf(a, b, sketch.list);
   if (hits.length === 0) return { error: 'Hai đường này không cắt nhau.' };
   const created: string[] = [];
@@ -322,6 +356,30 @@ export function buildIntersection(elements: GeoElement[], first: CurveHit, secon
   return created.length ? sketch.done(...created) : { error: 'Giao điểm đã có sẵn trên hình.' };
 }
 
+/** Lấy các giao điểm đã tìm thấy (một chạm, hoặc tất cả giao điểm của đối tượng đang chọn) */
+export function buildCrossings(elements: GeoElement[], crossings: Crossing[]): BuildResult {
+  const sketch = new Sketch(elements);
+  const created: string[] = [];
+  for (const c of crossings) {
+    if (sketch.existingPoint(c, 2.5)) continue;
+    const p = sketch.crossing(c);
+    if (p) created.push(p.id);
+  }
+  return created.length ? sketch.done(...created) : { error: 'Giao điểm đã có sẵn trên hình.' };
+}
+
+/**
+ * Giao điểm cho các đối tượng đang chọn: một đối tượng → mọi chỗ nó cắt hình khác;
+ * nhiều đối tượng → chỗ chúng cắt lẫn nhau.
+ */
+export function selectionCrossings(elements: GeoElement[], ids: string[]): Crossing[] {
+  if (ids.length === 0) return [];
+  const all = findCrossings(elements, ids);
+  if (ids.length === 1) return all;
+  const id = (ref: CurveRef) => ('id' in ref ? ref.id : '');
+  return all.filter((c) => ids.includes(id(c.first)) && ids.includes(id(c.second)));
+}
+
 export function buildPolygon(elements: GeoElement[], vertices: Vec[]): BuildResult {
   const sketch = new Sketch(elements);
   const polyId = newId('poly');
@@ -331,7 +389,7 @@ export function buildPolygon(elements: GeoElement[], vertices: Vec[]): BuildResu
     if (!p) {
       p = sketch.point(v);
       // Đỉnh không nằm trên hình có sẵn: là đỉnh điều khiển của đa giác
-      if (!p.attachedTo) {
+      if (!p.attachedTo && !p.def) {
         p.attachedTo = { elementId: polyId, type: 'polygon', edgeIndex: i };
         p.constraintMode = 'control';
       }
@@ -360,6 +418,13 @@ export interface FunctionParams {
   showAxes: boolean;
   showEndpoints: boolean;
   color: string;
+  name?: string;
+  showFormula?: boolean;
+  showTable?: boolean;
+  showTablePoints?: boolean;
+  tableXs?: string;
+  yFrom?: number;
+  yTo?: number;
 }
 
 /** Đồ thị hàm số gắn với điểm gốc O (dùng lại điểm O nếu đã có) */

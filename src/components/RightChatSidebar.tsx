@@ -336,7 +336,7 @@ export const RightChatSidebar: React.FC<RightChatSidebarProps> = ({
           className="fixed hidden md:flex short:flex right-4 bottom-28 short:bottom-4 z-30 bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-3 rounded-full shadow-lg shadow-blue-500/30 hover:scale-105 active:scale-95 transition-all items-center gap-2 text-xs font-bold"
         >
           <Sparkles className="w-5 h-5 animate-pulse" />
-          <span className="hidden sm:inline">Vẽ bằng Tiếng Việt / AI</span>
+          <span className="hidden sm:inline short:hidden">Vẽ bằng Tiếng Việt / AI</span>
         </button>
       )}
 

@@ -29,6 +29,8 @@ interface HeaderBarProps {
   onToggleAxes: () => void;
   snapToGrid: boolean;
   onToggleSnap: () => void;
+  showCrossings: boolean;
+  onToggleCrossings: () => void;
   onOpenLabelSettings?: () => void;
   onResetLabels?: () => void;
   onDownloadSvg?: () => void;
@@ -108,6 +110,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleAxes,
   snapToGrid,
   onToggleSnap,
+  showCrossings,
+  onToggleCrossings,
   onOpenLabelSettings,
   onResetLabels,
   onDownloadSvg,
@@ -258,6 +262,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 onClick={onToggleAxes}
               />
               <MenuItem icon={<Magnet className="w-4 h-4 text-slate-500" />} label="Bắt điểm vào lưới" checked={snapToGrid} onClick={onToggleSnap} />
+              <MenuItem
+                icon={<span className="h-3 w-3 rounded-full border-2 border-orange-600" />}
+                label="Gợi ý giao điểm"
+                checked={showCrossings}
+                onClick={onToggleCrossings}
+              />
               {onOpenLabelSettings && (
                 <MenuItem icon={<Type className="w-4 h-4 text-blue-600" />} label="Định dạng nhãn điểm" onClick={run(onOpenLabelSettings)} />
               )}

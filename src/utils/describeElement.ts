@@ -12,6 +12,8 @@ const DEPENDENT: Record<NonNullable<PointElement['def']>['kind'], string> = {
 };
 
 export function describeElement(targetId: string, elements: GeoElement[]): { title: string; hint: string } | null {
+  if (targetId.startsWith('table-')) return { title: 'Bảng giá trị', hint: 'Kéo để đặt lại chỗ · nhấp đúp để chỉnh' };
+  if (targetId.startsWith('formula-')) return { title: 'Công thức hàm số', hint: 'Kéo để đặt lại chỗ · nhấp đúp để chỉnh' };
   const isLabel = targetId.startsWith('label-');
   const id = isLabel ? targetId.slice('label-'.length) : targetId;
   const el = elements.find((e) => e.id === id);

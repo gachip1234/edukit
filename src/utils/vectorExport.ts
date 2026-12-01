@@ -1,17 +1,35 @@
 /** Xuất hình vẽ dạng vector: SVG (Word, Inkscape...) và mã TikZ (LaTeX) */
 import type { GeoElement, GlobalLabelStyle, PointElement } from '../types/geometry';
-import { graphGeometry } from './functionGraph';
+import { FORMULA_SIZE, graphGeometry } from './functionGraph';
 import { renderLatexToImage } from './latexRenderer';
 import { computeTickMarks, computeVisibleLine, lineExtentPoints } from './lineLabels';
 import { computeAngleDetails, computeSmartPointLabelOffset, getDashArray, getElementsBoundingBox } from './mathUtils';
+import { TABLE_FONT } from './valueTable';
 
 /** Một nét vẽ trung gian, dùng chung cho SVG và TikZ */
 type Style = { stroke?: string; width?: number; fill?: string; dash?: number[]; arrow?: boolean };
 type Shape =
   | ({ kind: 'path'; points: number[]; closed?: boolean } & Style)
   | ({ kind: 'circle'; x: number; y: number; r: number; dot?: boolean } & Style)
-  | { kind: 'text'; x: number; y: number; text: string; size: number; color: string; style: string; family: string }
-  | { kind: 'latex'; x: number; y: number; latex: string; size: number; color: string };
+  | {
+      kind: 'text';
+      x: number;
+      y: number;
+      text: string;
+      size: number;
+      color: string;
+      style: string;
+      family: string;
+      /** (x, y) là tâm của chữ */
+      center?: boolean;
+      /** Mã LaTeX thay cho chữ khi xuất TikZ */
+      tex?: string;
+    }
+  | { kind: 'latex'; x: number; y: number; latex: string; size: number; color: string; height?: number };
+
+/** Số trong bảng giá trị viết bằng LaTeX */
+const valueTex = (value: string) =>
+  value === '–' ? '--' : `$${value.replace('≈', '\\approx ').replace('−', '-').replace(',', '{,}')}$`;
 
 function toShapes(elements: GeoElement[], labelStyle?: GlobalLabelStyle): Shape[] {
   const shown = elements.filter((e) => !e.hidden);
@@ -88,15 +106,41 @@ function toShapes(elements: GeoElement[], labelStyle?: GlobalLabelStyle): Shape[
           labels.push(text(el.ox + 9, axes.top - 4, 'y', 15, '#334155'));
           for (const t of axes.xTicks) {
             shapes.push({ kind: 'path', points: [t.x, t.y - 3, t.x, t.y + 3], stroke: '#475569', width: 1 });
-            labels.push(text(t.x - 3 * `${t.value}`.length, t.y + 5, `${t.value}`, 11, '#334155', 'normal'));
           }
           for (const t of axes.yTicks) {
             shapes.push({ kind: 'path', points: [t.x - 3, t.y, t.x + 3, t.y], stroke: '#475569', width: 1 });
-            labels.push(text(t.x - 7 - 6 * `${t.value}`.length, t.y - 5, `${t.value}`, 11, '#334155', 'normal'));
           }
         }
+        for (const m of graph.marks) {
+          for (const line of m.guides) shapes.push({ kind: 'path', points: line, stroke: '#64748b', width: 1.2, dash: [4, 4] });
+        }
+        const centered = (x: number, y: number, value: string, size: number, color: string, bold = false) =>
+          ({
+            ...text(x, y, value, size, color, bold ? 'italic bold' : 'normal'),
+            center: true,
+            tex: bold ? `$${value}$` : valueTex(value),
+          }) as const;
+        for (const v of graph.axisValues) labels.push(centered(v.x, v.y, v.text, 11, '#334155'));
         for (const branch of graph.branches) shapes.push({ kind: 'path', points: branch, ...style });
-        for (const p of graph.endpoints) shapes.push({ kind: 'circle', x: p.x, y: p.y, r: 3.5, fill: el.stroke, dot: true });
+        for (const p of [...graph.endpoints, ...graph.marks]) {
+          points.push({ kind: 'circle', x: p.x, y: p.y, r: 3.5, fill: el.stroke, dot: true });
+        }
+        for (const c of graph.table?.cells ?? []) {
+          const { x, y, width, height } = c;
+          shapes.push({
+            kind: 'path',
+            points: [x, y, x + width, y, x + width, y + height, x, y + height],
+            closed: true,
+            fill: c.header ? '#f1f5f9' : '#ffffff',
+            stroke: '#475569',
+            width: 1,
+          });
+          labels.push(centered(x + width / 2, y + height / 2, c.text, TABLE_FONT, '#0f172a', c.header));
+        }
+        if (graph.formula) {
+          const { latex, x, y, height } = graph.formula;
+          labels.push({ kind: 'latex', x, y, height, latex, size: FORMULA_SIZE, color: el.stroke });
+        }
         break;
       }
       case 'latex':
@@ -188,7 +232,7 @@ export async function buildSvg(elements: GeoElement[], labelStyle?: GlobalLabelS
     } else if (shape.kind === 'text') {
       const color = splitColor(shape.color)?.hex ?? '#000000';
       body.push(
-        `<text x="${n(shape.x)}" y="${n(shape.y + shape.size * 0.82)}" font-family="${escapeXml(shape.family)}" font-size="${shape.size}"` +
+        `<text x="${n(shape.x)}" y="${n(shape.y + shape.size * (shape.center ? 0.34 : 0.82))}"${shape.center ? ' text-anchor="middle"' : ''} font-family="${escapeXml(shape.family)}" font-size="${shape.size}"` +
           `${shape.style.includes('italic') ? ' font-style="italic"' : ''}${shape.style.includes('bold') ? ' font-weight="bold"' : ''}` +
           ` fill="${color}">${escapeXml(shape.text)}</text>`,
       );
@@ -263,9 +307,13 @@ export function buildTikz(elements: GeoElement[], labelStyle?: GlobalLabelStyle)
       body.push(`  \\path[${options(style)}] ${at(shape.x, shape.y)} circle (${radius});`);
     } else {
       const color = colorName(splitColor(shape.color)?.hex ?? '#000000');
-      const content = shape.kind === 'latex' ? `$${shape.latex}$` : texLabel(shape.text);
+      const content = shape.kind === 'latex' ? `$${shape.latex}$` : shape.tex ?? texLabel(shape.text);
       const font = shape.size <= 12 ? ', font=\\scriptsize' : '';
-      body.push(`  \\node[anchor=north west, inner sep=0pt, text=${color}${font}] at ${at(shape.x, shape.y)} {${content}};`);
+      // Công thức đồ thị căn giữa theo chiều dọc, số trong bảng căn giữa ô
+      const middle = shape.kind === 'latex' && shape.height !== undefined;
+      const anchor = shape.kind === 'text' && shape.center ? 'center' : middle ? 'west' : 'north west';
+      const y = middle ? shape.y + shape.height! / 2 : shape.y;
+      body.push(`  \\node[anchor=${anchor}, inner sep=0pt, text=${color}${font}] at ${at(shape.x, y)} {${content}};`);
     }
   }
 

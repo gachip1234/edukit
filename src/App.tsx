@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type Konva from "konva";
 import type {
   GeoElement,
@@ -11,15 +11,23 @@ import type {
   SelectionAnchor,
 } from "./types/geometry";
 import { FunctionDialog } from "./components/FunctionDialog";
-import { buildFunction, newId, type FunctionParams } from "./utils/construction";
+import {
+  buildCrossings,
+  buildFunction,
+  newId,
+  selectionCrossings,
+  type FunctionParams,
+} from "./utils/construction";
 import {
   duplicateElements,
   moveSelection,
+  ownerId,
   pruneRelations,
   releasePoint,
   translateElement,
 } from "./utils/dynamicGeometry";
 import { inferDependencies } from "./utils/inferDependencies";
+import { axisRange, diverges, keepFormulaVisible, setAxisRange } from "./utils/functionGraph";
 import { buildSvg, buildTikz, downloadText } from "./utils/vectorExport";
 import { Toolbar, MobileToolbar } from "./components/Toolbar";
 import { HeaderBar } from "./components/HeaderBar";
@@ -70,6 +78,10 @@ export const App: React.FC = () => {
   // Trục tọa độ ẩn khi mở trang; bật lại bằng nút "Trục tọa độ" trên thanh công cụ
   const [showAxes, setShowAxes] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
+  /** Chấm gợi ý tại chỗ các đối tượng cắt nhau */
+  const [showCrossings, setShowCrossings] = useState(true);
+  /** Chiều cao bảng thuộc tính đang đặt ở mép dưới (nút "Kéo cả khối" né lên trên) */
+  const [propertyBarBottom, setPropertyBarBottom] = useState(0);
   const [zoom, setZoom] = useState(1);
 
   // Modals & Dialogs
@@ -201,6 +213,9 @@ export const App: React.FC = () => {
     };
   };
 
+  /** Mép phải phần bảng vẽ đang nhìn thấy (đơn vị bảng vẽ) */
+  const visibleRight = () => ((stageRef.current?.width() ?? window.innerWidth) - chatInset) / zoom - 6;
+
   // Push state to history
   const updateElementsWithHistory = useCallback(
     (newElements: GeoElement[]) => {
@@ -254,12 +269,23 @@ export const App: React.FC = () => {
   // Selected element for property editing
   const selectedElement =
     selectedIds.length === 1
-      ? elements.find(
-          (el) =>
-            el.id === selectedIds[0] ||
-            "label-" + el.id === selectedIds[0]
-        ) || null
+      ? elements.find((el) => el.id === ownerId(selectedIds[0])) || null
       : null;
+
+  /** Chỗ cắt nhau chưa lấy điểm của các đối tượng đang chọn */
+  const selectedCrossings = useMemo(
+    () => selectionCrossings(elements, selectedIds),
+    [elements, selectedIds],
+  );
+  const handleTakeCrossings = () => {
+    const result = buildCrossings(elements, selectedCrossings);
+    if ("error" in result) {
+      showToast(result.error, "info");
+      return;
+    }
+    updateElementsWithHistory(result.elements);
+    showToast(`Đã lấy ${selectedCrossings.length} giao điểm`);
+  };
 
   // Update selected element property
   const handleUpdateElement = (updated: Partial<GeoElement>) => {
@@ -315,8 +341,9 @@ export const App: React.FC = () => {
       }
     }
 
+    const owners = selectedIds.map(ownerId);
     const newElements = elements.map((el) => {
-      if (selectedIds.includes(el.id)) {
+      if (owners.includes(el.id)) {
         if (el.type === "latex" && updated.stroke) {
           // Keep text color aligned with stroke
           return { ...el, ...updated, color: updated.stroke } as GeoElement;
@@ -806,7 +833,9 @@ export const App: React.FC = () => {
     const placed = offset
       ? presetElements.map((el) => translateElement(el, offset, offset))
       : presetElements;
-    applyGeneratedElements([...elements, ...placed]);
+    applyGeneratedElements(
+      keepFormulaVisible([...elements, ...placed], placed.map((el) => el.id), visibleRight()),
+    );
     // Không chọn sẵn cả mẫu: kéo ngay một đỉnh là hình biến đổi (nếu chọn hết thì kéo đỉnh sẽ dời cả hình)
     setSelectedIds([]);
     setCurrentTool("select");
@@ -815,26 +844,32 @@ export const App: React.FC = () => {
 
   // Đồ thị hàm số
   const handleSubmitFunction = (params: FunctionParams) => {
+    const range =
+      params.yFrom !== undefined && params.yTo !== undefined ? { from: params.yFrom, to: params.yTo } : null;
     const editing = functionDialog?.element;
     if (editing) {
       const { color, ...rest } = params;
-      updateElementsWithHistory(
-        elements.map((el) =>
-          el.id === editing.id ? ({ ...el, ...rest, stroke: color } as GeoElement) : el,
-        ),
+      const updated = elements.map((el) =>
+        el.id === editing.id ? ({ ...el, ...rest, stroke: color } as GeoElement) : el,
       );
+      // Khoảng trục Oy là của cả hệ trục: đặt hoặc xóa cho mọi đồ thị chung gốc
+      updateElementsWithHistory(setAxisRange(updated, editing.id, range));
     } else {
       const stage = stageRef.current;
       const width = (stage ? stage.width() : window.innerWidth) / zoom;
       const height = (stage ? stage.height() : window.innerHeight) / zoom;
       // Bảng đang hiện trục Oxy thì đặt gốc đồ thị trùng gốc của bảng
       const center = visibleCenter();
+      // Đồ thị kéo dài cả hai phía (đã cắt gọn) đặt gốc ở giữa; đồ thị thường hạ gốc xuống một chút
+      const drop = diverges(params) ? 0 : 60;
       const built = buildFunction(
         elements,
         params,
-        showAxes ? getCanvasOrigin(width, height) : { x: center.x, y: center.y + 60 },
+        showAxes ? getCanvasOrigin(width, height) : { x: center.x, y: center.y + drop },
       );
-      updateElementsWithHistory(built.elements);
+      // Đồ thị mới để trống khoảng trục Oy thì theo khoảng đang đặt của hệ trục
+      const ranged = range ? setAxisRange(built.elements, built.select[0], range) : built.elements;
+      updateElementsWithHistory(keepFormulaVisible(ranged, built.select, visibleRight()));
       setSelectedIds(built.select);
     }
     setFunctionDialog(null);
@@ -973,6 +1008,8 @@ export const App: React.FC = () => {
       <HeaderBar
         showGrid={showGrid}
         onToggleGrid={() => setShowGrid(!showGrid)}
+        showCrossings={showCrossings}
+        onToggleCrossings={() => setShowCrossings((v) => !v)}
         showAxes={showAxes}
         onToggleAxes={() => setShowAxes(!showAxes)}
         snapToGrid={snapToGrid}
@@ -1027,6 +1064,11 @@ export const App: React.FC = () => {
               globalLabelStyle={globalLabelStyle}
               moveWholeGroup={moveWholeGroup}
               onNotice={(message) => showToast(message, "info")}
+              showCrossings={showCrossings}
+              onEditFunction={(id) => {
+                const target = elements.find((el) => el.id === id);
+                if (target?.type === "function") setFunctionDialog({ element: target });
+              }}
             />
 
             {currentTool === "select" && elements.length > 0 && (
@@ -1034,7 +1076,8 @@ export const App: React.FC = () => {
                 onClick={() => setMoveWholeGroup((v) => !v)}
                 aria-pressed={moveWholeGroup}
                 title="Bật: kéo gì cũng dời cả cụm hình liên kết. Tắt: kéo điểm xanh để biến đổi hình (giữ Shift để dời cả cụm)."
-                className={`absolute bottom-3 left-3 z-10 flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors ${
+                style={{ bottom: propertyBarBottom ? propertyBarBottom + 16 : 12 }}
+                className={`absolute left-3 z-10 flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors ${
                   moveWholeGroup
                     ? "border-blue-600 bg-blue-600 text-white"
                     : "border-slate-200 bg-white/95 text-slate-700 hover:bg-slate-50"
@@ -1045,10 +1088,15 @@ export const App: React.FC = () => {
               </button>
             )}
 
-            {/* Floating Property Bar when an element is selected */}
+            {/* Bảng thuộc tính của đối tượng đang chọn */}
             <FloatingPropertyBar
-              selectedElement={selectedElement}
-              position={selectionPos}
+              key={selectedIds.join(",")}
+              selectedElement={currentTool === "select" ? selectedElement : null}
+              selectedCount={currentTool === "select" ? selectedIds.length : 0}
+              anchor={selectionPos}
+              crossingCount={selectedCrossings.length}
+              onTakeCrossings={handleTakeCrossings}
+              onBottomHeight={setPropertyBarBottom}
               onUpdateElement={handleUpdateElement}
               onDeleteElement={handleDeleteSelected}
               onDuplicateElement={handleDuplicate}
@@ -1105,6 +1153,7 @@ export const App: React.FC = () => {
       {functionDialog && (
         <FunctionDialog
           initial={functionDialog.element}
+          initialRange={functionDialog.element && axisRange(functionDialog.element, elements)}
           defaultShowAxes={!showAxes}
           onSubmit={handleSubmitFunction}
           onClose={() => setFunctionDialog(null)}
