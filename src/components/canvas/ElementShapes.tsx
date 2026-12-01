@@ -1,9 +1,18 @@
 /** Vẽ các đối tượng hình học lên bảng (chỉ hiển thị — kéo thả do useElementDrag lo) */
-import React from 'react';
-import { Circle as KonvaCircle, Group, Line as KonvaLine, Rect, Text as KonvaText } from 'react-konva';
+import React, { useEffect, useState } from 'react';
+import {
+  Circle as KonvaCircle,
+  Group,
+  Image as KonvaImage,
+  Line as KonvaLine,
+  Rect,
+  Text as KonvaText,
+} from 'react-konva';
 import type { FunctionElement, GeoElement, GlobalLabelStyle, LatexElement, PointElement } from '../../types/geometry';
 import { computeBindings, isSlider } from '../../utils/dynamicGeometry';
-import { graphGeometry } from '../../utils/functionGraph';
+import { FORMULA_SIZE, graphGeometry } from '../../utils/functionGraph';
+import { renderLatexToImage } from '../../utils/latexRenderer';
+import { TABLE_FONT } from '../../utils/valueTable';
 import { computeTickMarks, computeVisibleLine, lineExtentPoints } from '../../utils/lineLabels';
 import { computeAngleDetails, computeSmartPointLabelOffset, getDashArray } from '../../utils/mathUtils';
 import { LatexShape } from '../LatexShape';
@@ -22,13 +31,47 @@ interface ElementShapesProps {
   globalLabelStyle?: GlobalLabelStyle;
   onRenamePoint: (pt: PointElement) => void;
   onEditLatex?: (el: LatexElement) => void;
+  onEditFunction?: (id: string) => void;
 }
 
-const FunctionShape: React.FC<{ el: FunctionElement; elements: GeoElement[]; selected: boolean }> = ({
-  el,
-  elements,
-  selected,
-}) => {
+/** Công thức hàm số dựng bằng KaTeX, căn giữa theo chiều dọc tại (x, middle) */
+const Formula: React.FC<{
+  id: string;
+  latex: string;
+  color: string;
+  x: number;
+  y: number;
+  height: number;
+  onEdit: () => void;
+}> = ({ id, latex, color, x, y, height, onEdit }) => {
+  const [image, setImage] = useState<{ img: HTMLImageElement; width: number; height: number } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    renderLatexToImage(latex, FORMULA_SIZE, color).then((r) => {
+      const img = new window.Image();
+      img.onload = () => {
+        if (!cancelled) setImage({ img, width: r.width, height: r.height });
+      };
+      img.src = r.dataUrl;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [latex, color]);
+  if (!image) return null;
+  return (
+    <Group id={id} x={x} y={y + (height - image.height) / 2} onDblClick={onEdit} onDblTap={onEdit}>
+      <KonvaImage image={image.img} width={image.width} height={image.height} />
+    </Group>
+  );
+};
+
+const FunctionShape: React.FC<{
+  el: FunctionElement;
+  elements: GeoElement[];
+  selected: boolean;
+  onEdit: () => void;
+}> = ({ el, elements, selected, onEdit }) => {
   const graph = graphGeometry(el, elements);
   const { axes } = graph;
   const axisProps = { stroke: '#475569', strokeWidth: 1.3, hitStrokeWidth: 10 };
@@ -44,19 +87,22 @@ const FunctionShape: React.FC<{ el: FunctionElement; elements: GeoElement[]; sel
           <KonvaText text="x" x={axes.right - 6} y={el.oy + 6} fontSize={15} fontStyle="italic bold" {...textProps} />
           <KonvaText text="y" x={el.ox + 9} y={axes.top - 4} fontSize={15} fontStyle="italic bold" {...textProps} />
           {axes.xTicks.map((t) => (
-            <React.Fragment key={`x${t.value}`}>
-              <KonvaLine points={[t.x, t.y - 3, t.x, t.y + 3]} stroke="#475569" strokeWidth={1} listening={false} />
-              <KonvaText text={`${t.value}`} x={t.x - 20} y={t.y + 5} width={40} align="center" fontSize={11} {...textProps} />
-            </React.Fragment>
+            <KonvaLine key={`x${t.value}`} points={[t.x, t.y - 3, t.x, t.y + 3]} stroke="#475569" strokeWidth={1} listening={false} />
           ))}
           {axes.yTicks.map((t) => (
-            <React.Fragment key={`y${t.value}`}>
-              <KonvaLine points={[t.x - 3, t.y, t.x + 3, t.y]} stroke="#475569" strokeWidth={1} listening={false} />
-              <KonvaText text={`${t.value}`} x={t.x - 29} y={t.y - 5} width={22} align="right" fontSize={11} {...textProps} />
-            </React.Fragment>
+            <KonvaLine key={`y${t.value}`} points={[t.x - 3, t.y, t.x + 3, t.y]} stroke="#475569" strokeWidth={1} listening={false} />
           ))}
         </>
       )}
+      {/* Nét đứt dóng từ các điểm của bảng giá trị xuống hai trục */}
+      {graph.marks.map((m, i) =>
+        m.guides.map((line, j) => (
+          <KonvaLine key={`g${i}-${j}`} points={line} stroke="#64748b" strokeWidth={1.2} dash={[4, 4]} listening={false} />
+        )),
+      )}
+      {graph.axisValues.map((v) => (
+        <KonvaText key={`v${v.x},${v.y}`} text={v.text} x={v.x - 24} y={v.y - 5.5} width={48} align="center" fontSize={11} {...textProps} />
+      ))}
       {graph.branches.map((points, i) => (
         <KonvaLine
           key={i}
@@ -71,6 +117,35 @@ const FunctionShape: React.FC<{ el: FunctionElement; elements: GeoElement[]; sel
       {graph.endpoints.map((p, i) => (
         <KonvaCircle key={`end${i}`} x={p.x} y={p.y} radius={3.5} fill={el.stroke} listening={false} />
       ))}
+      {graph.marks.map((m, i) => (
+        <KonvaCircle key={`m${i}`} x={m.x} y={m.y} radius={3.5} fill={el.stroke} stroke="#ffffff" strokeWidth={1} listening={false} />
+      ))}
+      {graph.table && (
+        <Group id={`table-${el.id}`} onDblClick={onEdit} onDblTap={onEdit}>
+          {graph.table.cells.map((c) => (
+            <React.Fragment key={`${c.x},${c.y}`}>
+              <Rect x={c.x} y={c.y} width={c.width} height={c.height} fill={c.header ? '#f1f5f9' : '#ffffff'} stroke="#475569" strokeWidth={1} />
+              <KonvaText
+                text={c.text}
+                x={c.x}
+                y={c.y}
+                width={c.width}
+                height={c.height}
+                align="center"
+                verticalAlign="middle"
+                fontSize={TABLE_FONT}
+                fontFamily="serif"
+                fontStyle={c.header ? 'italic bold' : 'normal'}
+                fill="#0f172a"
+                listening={false}
+              />
+            </React.Fragment>
+          ))}
+        </Group>
+      )}
+      {graph.formula && (
+        <Formula id={`formula-${el.id}`} color={el.stroke} onEdit={onEdit} {...graph.formula} />
+      )}
     </Group>
   );
 };
@@ -83,6 +158,7 @@ export const ElementShapes: React.FC<ElementShapesProps> = ({
   globalLabelStyle,
   onRenamePoint,
   onEditLatex,
+  onEditFunction,
 }) => {
   const bindings = computeBindings(elements);
   const byId = new Map(elements.map((e) => [e.id, e]));
@@ -248,7 +324,15 @@ export const ElementShapes: React.FC<ElementShapesProps> = ({
       }
 
       case 'function':
-        return <FunctionShape key={el.id} el={el} elements={shown} selected={isSelected} />;
+        return (
+          <FunctionShape
+            key={el.id}
+            el={el}
+            elements={shown}
+            selected={isSelected}
+            onEdit={() => onEditFunction?.(el.id)}
+          />
+        );
 
       case 'latex':
         return (

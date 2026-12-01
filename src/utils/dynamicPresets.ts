@@ -248,6 +248,8 @@ export const DYNAMIC_PRESETS: { id: string; title: string; desc: string; build: 
       f.add({
         id: newId('func'),
         type: 'function',
+        name: '(P)',
+        showFormula: true,
         ox: O.x,
         oy: O.y,
         expr: 'x^2',
@@ -255,7 +257,7 @@ export const DYNAMIC_PRESETS: { id: string; title: string; desc: string; build: 
         xMax: 2,
         unit: 50,
         showAxes: true,
-        showEndpoints: true,
+        showEndpoints: false,
         stroke: '#2563eb',
         strokeWidth: 2,
         strokeStyle: 'solid',

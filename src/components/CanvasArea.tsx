@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Stage,
   Layer,
@@ -31,6 +31,7 @@ import type { EdgeTarget } from '../utils/mathUtils';
 import {
   buildCircle,
   buildCircumcircle,
+  buildCrossings,
   buildIntersection,
   buildMidpoint,
   buildPerpendicular,
@@ -38,13 +39,17 @@ import {
   buildPolygon,
   buildStraight,
   curveAt,
+  isStraight,
   newId,
+  selectionCrossings,
+  CROSSING_REACH,
   snapPosition,
   visibleElements,
   type BuildResult,
   type CurveHit,
 } from '../utils/construction';
 import { describeElement } from '../utils/describeElement';
+import { crossingNear, findCrossings, type Crossing } from '../utils/crossings';
 import { getElementsBoundingBox } from '../utils/mathUtils';
 import { GridLayer } from './GridLayer';
 import { computeVisibleLine } from '../utils/lineLabels';
@@ -60,6 +65,11 @@ type Pick = { pos: Pos; curve?: undefined } | { curve: CurveHit; pos: Pos };
 const TWO_POINT_TOOLS = ['segment', 'dashed', 'line', 'ray', 'circle'] as const;
 type TwoPointTool = (typeof TWO_POINT_TOOLS)[number];
 const isTwoPoint = (tool: ToolType): tool is TwoPointTool => (TWO_POINT_TOOLS as readonly string[]).includes(tool);
+
+/** Công cụ đang dựng hình: hiện sẵn các chỗ cắt nhau để bắt dính */
+const CROSSING_TOOLS: ToolType[] = [
+  'point', 'segment', 'dashed', 'line', 'ray', 'circle', 'polygon', 'midpoint', 'perpendicular', 'circumcircle', 'intersect',
+];
 
 /** Hướng dẫn từng bước cho công cụ đang chọn */
 function toolHint(tool: ToolType, started: boolean, picks: Pick[]): string | null {
@@ -82,9 +92,9 @@ function toolHint(tool: ToolType, started: boolean, picks: Pick[]): string | nul
     case 'circumcircle':
       return `Chọn 3 điểm không thẳng hàng (${picks.length}/3)`;
     case 'intersect':
-      return picks.length ? 'Chọn đường thứ hai' : 'Chọn đường thứ nhất (đoạn, đường thẳng, đường tròn)';
+      return picks.length ? 'Chọn đường thứ hai' : 'Bấm vào chấm cam, hoặc chọn lần lượt hai đường';
     case 'point':
-      return 'Bấm vào chỗ trống, hoặc lên đoạn thẳng / đường tròn để tạo điểm trượt';
+      return 'Bấm chỗ trống, lên đường (điểm trượt) hoặc chấm cam (giao điểm)';
     default:
       return null;
   }
@@ -110,6 +120,9 @@ interface CanvasAreaProps {
   moveWholeGroup?: boolean;
   /** Báo lỗi dựng hình (vd: ba điểm thẳng hàng) */
   onNotice?: (message: string) => void;
+  /** Hiện chấm gợi ý tại chỗ các đối tượng cắt nhau */
+  showCrossings?: boolean;
+  onEditFunction?: (id: string) => void;
 }
 
 export const CanvasArea: React.FC<CanvasAreaProps> = ({
@@ -129,6 +142,8 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
   globalLabelStyle,
   moveWholeGroup = false,
   onNotice,
+  showCrossings = true,
+  onEditFunction,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -188,6 +203,13 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
   });
   /** Hình đang hiển thị (bản nháp khi đang kéo) */
   const view = drag.draft ?? elements;
+
+  /** Chỗ cắt nhau chưa có điểm: mọi chỗ khi đang dựng hình, hoặc của đối tượng đang chọn */
+  const markers: Crossing[] = useMemo(() => {
+    if (!showCrossings || drag.dragging) return [];
+    if (currentTool === 'select') return selectionCrossings(elements, selectedIds);
+    return CROSSING_TOOLS.includes(currentTool) ? findCrossings(elements) : [];
+  }, [showCrossings, drag.dragging, currentTool, elements, selectedIds]);
 
   // Resize listener
   useEffect(() => {
@@ -252,13 +274,14 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
       let rawX = pos.x / stageScale;
       let rawY = pos.y / stageScale;
 
-      if (snapToGrid) {
+      // Giao điểm được ưu tiên hơn lưới: nằm lệch ô lưới vẫn bấm trúng
+      if (snapToGrid && !crossingNear(elements, { x: rawX, y: rawY }, CROSSING_REACH)) {
         rawX = snapCoordinate(rawX, 25);
         rawY = snapCoordinate(rawY, 25);
       }
       return { x: rawX, y: rawY };
     },
-    [snapToGrid]
+    [snapToGrid, elements]
   );
 
   // GSP-style point renaming handler
@@ -303,7 +326,8 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
   /** Công cụ nhiều bước: trung điểm, vuông góc, ngoại tiếp, giao điểm */
   const handlePick = (pos: Pos) => {
     const visible = visibleElements(elements);
-    const onPoint = snapPosition(pos, visible).hit?.startsWith('điểm') ?? false;
+    const hit = snapPosition(pos, visible).hit;
+    const onPoint = !!hit && (hit.startsWith('điểm') || hit === 'giao điểm');
     const curve = onPoint ? null : curveAt(pos, visible);
     // Vị trí đã hút để so trùng và xem trước
     const picked: Pos = snapPosition(pos, visible);
@@ -315,7 +339,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
 
     switch (currentTool) {
       case 'midpoint':
-        if (picks.length === 0 && curve && curve.kind !== 'circle' && curve.kind !== 'line') {
+        if (picks.length === 0 && curve && (curve.kind === 'segment' || curve.kind === 'polygon')) {
           finish(buildMidpoint(elements, curve));
         } else if (!repeated) {
           if (picks.length === 1) finish(buildMidpoint(elements, [picks[0].pos, picked]));
@@ -324,7 +348,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
         return;
       case 'perpendicular':
         if (picks.length === 0) setPicks([{ pos: picked }]);
-        else if (picks.length === 1 && curve && curve.kind !== 'circle') {
+        else if (picks.length === 1 && curve && isStraight(curve.kind)) {
           finish(buildPerpendicular(elements, picks[0].pos, curve));
         } else if (!repeated) {
           if (picks.length === 2) finish(buildPerpendicular(elements, picks[0].pos, [picks[1].pos, picked]));
@@ -337,6 +361,12 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
         else setPicks([...picks, { pos: picked }]);
         return;
       case 'intersect': {
+        // Bấm đúng chỗ cắt nhau: lấy luôn giao điểm đó
+        const crossing = picks.length === 0 ? crossingNear(visible, pos, CROSSING_REACH) : undefined;
+        if (crossing) {
+          finish(buildCrossings(elements, [crossing]));
+          return;
+        }
         const target = curveAt(pos, visible);
         if (!target) setPicks([]);
         else if (!picks[0]?.curve) setPicks([{ pos, curve: target }]);
@@ -354,6 +384,15 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
 
     if (currentTool === 'select') {
       setHover(null);
+      // Chạm chấm cam của đối tượng đang chọn: lấy giao điểm (giữ nguyên lựa chọn để lấy tiếp)
+      const reach = e.evt.type.startsWith('touch') ? 18 : CROSSING_REACH;
+      const marker = markers.find((m) => Math.hypot(m.x - pos.x, m.y - pos.y) <= reach / Math.min(1, zoom));
+      if (marker) {
+        const result = buildCrossings(elements, [marker]);
+        if ('error' in result) onNotice?.(result.error);
+        else onElementsChange(result.elements);
+        return;
+      }
       const targetId = targetIdOf(e.target, elements);
       if (targetId) {
         drag.begin(targetId, e);
@@ -960,16 +999,29 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
       const allowed =
         curve &&
         (currentTool === 'intersect' ||
-          (curve.kind !== 'circle' && !(currentTool === 'midpoint' && curve.kind === 'line')));
+          (isStraight(curve.kind) && !(currentTool === 'midpoint' && curve.kind === 'line')));
       if (curve && allowed) add('curve', curve.id, curve.edge, '#f59e0b');
     }
     return nodes;
   };
 
+  const renderMarkers = () =>
+    markers.map((m, i) => {
+      const active = !!currentPointer && Math.hypot(m.x - currentPointer.x, m.y - currentPointer.y) <= CROSSING_REACH;
+      return (
+        <Group key={`cross${i}`} x={m.x} y={m.y} name="crossing-marker" listening={false}>
+          <KonvaCircle radius={active ? 9 : 6} fill={active ? 'rgba(249, 115, 22, 0.35)' : '#ffffff'} stroke="#ea580c" strokeWidth={2} />
+          <KonvaCircle radius={1.8} fill="#ea580c" />
+        </Group>
+      );
+    });
+
   const hint = toolHint(currentTool, !!pending, picks);
   const tooltip = currentTool === 'select' && hover && !drag.dragging ? describeElement(hover.id, elements) : null;
+  const onMarker =
+    !!currentPointer && markers.some((m) => Math.hypot(m.x - currentPointer.x, m.y - currentPointer.y) <= CROSSING_REACH);
   const cursor =
-    currentTool !== 'select' ? 'crosshair' : drag.dragging ? 'grabbing' : hover ? 'grab' : 'default';
+    currentTool !== 'select' ? 'crosshair' : drag.dragging ? 'grabbing' : onMarker ? 'pointer' : hover ? 'grab' : 'default';
   const hasO = view.some((el) => el.type === 'point' && el.label?.trim().toUpperCase() === 'O' && !el.hidden);
 
   return (
@@ -1023,6 +1075,9 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
               if (currentTool === 'select') handleRenamePoint(pt);
             }}
             onEditLatex={onEditLatexElement}
+            onEditFunction={(id) => {
+              if (currentTool === 'select') onEditFunction?.(id);
+            }}
           />
 
           {/* Active drawing rubber-band preview */}
@@ -1033,6 +1088,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({
         {/* Layer 3: gợi ý rê chuột và khung chọn */}
         <Layer name="helper-layer" listening={false}>
           {renderHighlights()}
+          {renderMarkers()}
 
           {/* Marquee Selection Box */}
           {selectionBox && (

@@ -34,7 +34,10 @@ export interface BaseElement {
 }
 
 /** Một đường dùng để lấy giao điểm: đường qua 2 điểm, hoặc một đối tượng (cạnh thứ `edge` nếu là đa giác) */
-export type CurveRef = { pts: [string, string] } | { id: string; edge?: number };
+export type CurveRef =
+  | { pts: [string, string] }
+  /** `axis`: trục Ox / Oy của hệ trục do đồ thị `id` vẽ */
+  | { id: string; edge?: number; axis?: 'x' | 'y' };
 
 /** Cách dựng một điểm phụ thuộc — điểm được tính lại mỗi khi hình gốc thay đổi */
 export type PointDef =
@@ -165,6 +168,22 @@ export interface FunctionElement extends BaseElement {
   unit: number;
   showAxes: boolean;
   showEndpoints: boolean;
+  /** Tên đồ thị đặt trước công thức, vd (P), (d) */
+  name?: string;
+  /** Hiện công thức hàm số cạnh đồ thị */
+  showFormula?: boolean;
+  /** Hiện bảng giá trị */
+  showTable?: boolean;
+  /** Hiện các điểm của bảng giá trị, kèm nét đứt dóng xuống hai trục */
+  showTablePoints?: boolean;
+  /** Các giá trị x tự chọn cho bảng, vd "-2; -1; 0; 1; 2" (bỏ trống = tự chọn) */
+  tableXs?: string;
+  /** Giới hạn trục Oy do người dùng đặt (đơn vị); bỏ trống thì tự động */
+  yFrom?: number;
+  yTo?: number;
+  /** Vị trí bảng / công thức so với gốc tọa độ (chỉ có sau khi người dùng kéo) */
+  tableOffset?: { x: number; y: number };
+  formulaOffset?: { x: number; y: number };
 }
 
 export type GeoElement =

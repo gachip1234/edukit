@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import type { GeoElement } from '../../types/geometry';
-import { computeBindings, moveSelection } from '../../utils/dynamicGeometry';
+import { computeBindings, moveSelection, ownerId } from '../../utils/dynamicGeometry';
 import { findSnapTarget, snapCoordinate } from '../../utils/mathUtils';
 
 interface DragOptions {
@@ -18,13 +18,12 @@ interface DragOptions {
   wholeGroup: boolean;
 }
 
-/** Mã đối tượng (hoặc `label-<mã điểm>`) chứa nút Konva được bấm */
+/** Mã đối tượng (hoặc `label-…`, `table-…`, `formula-…`) chứa nút Konva được bấm */
 export function targetIdOf(node: Konva.Node, elements: GeoElement[]): string | null {
   for (let current: Konva.Node | null = node; current; current = current.getParent()) {
     const id = current.id();
     if (!id) continue;
-    const base = id.startsWith('label-') ? id.slice('label-'.length) : id;
-    if (elements.some((e) => e.id === base)) return id;
+    if (elements.some((e) => e.id === ownerId(id))) return id;
   }
   return null;
 }
@@ -59,9 +58,12 @@ export function useElementDrag(options: DragOptions) {
 
     const { elements, selectedIds, onSelectIds, onElementsChange, zoom, snapToGrid, wholeGroup } = options;
     const toggle = e.evt.shiftKey || e.evt.ctrlKey || e.evt.metaKey;
-    const selected = selectedIds.includes(targetId);
-    if (!toggle && !selected) onSelectIds([targetId]);
-    const ids = selected ? selectedIds : toggle ? [targetId] : [targetId];
+    // Bấm vào bảng giá trị / công thức là chọn đồ thị, nhưng kéo thì chỉ dời phần đó
+    const part = /^(table|formula)-/.test(targetId);
+    const selectId = part ? ownerId(targetId) : targetId;
+    const selected = !part && selectedIds.includes(targetId);
+    if (!toggle && !selectedIds.includes(selectId)) onSelectIds([selectId]);
+    const ids = selected ? selectedIds : [targetId];
 
     const clientOf = (event: MouseEvent | TouchEvent) => {
       if (!('touches' in event)) return { x: event.clientX, y: event.clientY };
@@ -77,7 +79,7 @@ export function useElementDrag(options: DragOptions) {
       if (!moved) {
         if (Math.hypot(now.x - start.x, now.y - start.y) < (touch ? 6 : 3)) return;
         moved = true;
-        if (!selected) onSelectIds(ids);
+        if (!selected) onSelectIds([selectId]);
       }
       let dx = (now.x - start.x) / zoom;
       let dy = (now.y - start.y) / zoom;
@@ -103,11 +105,13 @@ export function useElementDrag(options: DragOptions) {
     const onCancel = () => stop();
     const onUp = () => {
       if (moved && latest) {
-        const result = ids.length === 1 && !wholeGroup && !toggle ? attachLonePoint(elements, latest, ids[0]) : latest;
+        const result = ids.length === 1 && !wholeGroup && !toggle && !part ? attachLonePoint(elements, latest, ids[0]) : latest;
         onElementsChange(result);
       } else if (!moved && toggle) {
         // Shift / Ctrl + bấm: thêm hoặc bỏ khỏi vùng chọn
-        onSelectIds(selected ? selectedIds.filter((id) => id !== targetId) : [...selectedIds, targetId]);
+        onSelectIds(
+          selectedIds.includes(selectId) ? selectedIds.filter((id) => id !== selectId) : [...selectedIds, selectId],
+        );
       }
       stop();
     };
