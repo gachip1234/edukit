@@ -1,12 +1,13 @@
 /** Hộp nhập hàm số y = f(x) trên đoạn [a; b] */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import katex from 'katex';
 import type { FunctionElement } from '../types/geometry';
 import type { FunctionParams } from '../utils/construction';
-import { cleanExpression, compileExpression, functionLatex } from '../utils/expression';
+import { cleanExpression, compileExpression, expressionToLatex, functionLatex } from '../utils/expression';
 import { formatValue, parseTableXs, tableRows } from '../utils/valueTable';
 import { GRAPH_LIMIT } from '../utils/functionGraph';
+import { MathInput } from './MathInput';
 
 interface FunctionDialogProps {
   /** Đồ thị đang sửa (bỏ trống khi dựng mới) */
@@ -19,7 +20,10 @@ interface FunctionDialogProps {
   onClose: () => void;
 }
 
-const EXAMPLES = ['x^2', '2x - 1', 'x^3 - 3x', '1/x', 'sqrt(x)', 'sin(x)', '|x - 1|'];
+const EXAMPLES = ['x^2', '2x - 1', '2/3x^2', '1/x', 'sqrt(x)', 'sin(x)', '|x - 1|'].map((expr) => ({
+  expr,
+  html: katex.renderToString(expressionToLatex(expr)!.replace(/\\dfrac/g, '\\frac'), { throwOnError: false }),
+}));
 const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#d97706', '#0f172a'];
 const parseBound = (text: string) => (text.trim() === '' ? NaN : Number(text.trim().replace(',', '.')));
 
@@ -46,6 +50,28 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({
 
   const [yFrom, setYFrom] = useState(initialRange ? String(initialRange.from) : '');
   const [yTo, setYTo] = useState(initialRange ? String(initialRange.to) : '');
+  const form = useRef<HTMLFormElement>(null);
+  /** Chiều cao bàn phím toán ảo đang mở: đẩy hộp thoại lên khỏi nó */
+  const [keyboard, setKeyboard] = useState(0);
+  useEffect(() => {
+    // Bàn phím ảo chỉ có sau khi ô công thức được nạp
+    const update = () => {
+      setKeyboard(window.mathVirtualKeyboard?.boundingRect.height ?? 0);
+      // Màn hình thấp (xoay ngang): cuộn để ô công thức vẫn nằm trong phần còn thấy được
+      requestAnimationFrame(() => form.current?.querySelector('math-field')?.scrollIntoView({ block: 'nearest' }));
+    };
+    let target: Window['mathVirtualKeyboard'] | undefined;
+    const timer = window.setInterval(() => {
+      if (!window.mathVirtualKeyboard) return;
+      target = window.mathVirtualKeyboard;
+      target.addEventListener('geometrychange', update);
+      window.clearInterval(timer);
+    }, 200);
+    return () => {
+      window.clearInterval(timer);
+      target?.removeEventListener('geometrychange', update);
+    };
+  }, []);
 
   const a = parseBound(from);
   const b = parseBound(to);
@@ -70,7 +96,7 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({
           .join('; ')
       : '';
   const error = !compileExpression(expr)
-    ? 'Biểu thức chưa hợp lệ. Ví dụ: x^2, 2x - 1, sqrt(x), sin(x)'
+    ? 'Hàm số chưa đầy đủ hoặc có ký hiệu chưa hỗ trợ'
     : !(Number.isFinite(a) && Number.isFinite(b) && a < b)
     ? 'Đoạn [a; b] cần có a < b'
     : Math.max(Math.abs(a), Math.abs(b)) > 50
@@ -113,11 +139,12 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3"
+      style={keyboard ? { paddingBottom: keyboard + 8 } : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
       }}
     >
-      <form onSubmit={submit} className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+      <form ref={form} onSubmit={submit} className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-800">{initial ? 'Sửa đồ thị hàm số' : 'Dựng đồ thị hàm số'}</h2>
           <button type="button" onClick={onClose} aria-label="Đóng" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
@@ -125,18 +152,19 @@ export const FunctionDialog: React.FC<FunctionDialogProps> = ({
           </button>
         </div>
 
-        <label className="mb-1 block text-xs font-semibold text-slate-600">y = f(x)</label>
-        <input autoFocus value={expr} onChange={(e) => setExpr(e.target.value)} className={`${input} font-mono`} />
+        <span className="mb-1 block text-xs font-semibold text-slate-600">y = f(x)</span>
+        <MathInput value={expr} onChange={setExpr} onEnter={() => form.current?.requestSubmit()} label="y = f(x)" />
         <div className="mt-2 flex flex-wrap gap-1.5">
+          <span className="self-center text-[11px] text-slate-400">Ví dụ:</span>
           {EXAMPLES.map((example) => (
             <button
               type="button"
-              key={example}
-              onClick={() => setExpr(example)}
-              className="rounded-full bg-slate-100 px-2.5 py-1 font-mono text-[11px] text-slate-700 hover:bg-blue-100"
-            >
-              {example}
-            </button>
+              key={example.expr}
+              aria-label={`Ví dụ ${example.expr}`}
+              onClick={() => setExpr(example.expr)}
+              className="rounded-full bg-slate-100 px-2.5 py-1 text-[12px] text-slate-700 hover:bg-blue-100"
+              dangerouslySetInnerHTML={{ __html: example.html }}
+            />
           ))}
         </div>
 

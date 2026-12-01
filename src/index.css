@@ -228,3 +228,8 @@ h1, h2, h3 {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Ô nhập hàm số trực quan: ẩn nút menu của MathLive */
+math-field::part(menu-toggle) {
+  display: none;
+}

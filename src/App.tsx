@@ -404,7 +404,8 @@ export const App: React.FC = () => {
       // Ignore if user is currently typing inside an input/textarea
       if (
         document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
+        document.activeElement?.tagName === "TEXTAREA" ||
+        document.activeElement?.tagName === "MATH-FIELD"
       ) {
         return;
       }
