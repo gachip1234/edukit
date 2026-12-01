@@ -1,5 +1,6 @@
 /** Xuất hình vẽ dạng vector: SVG (Word, Inkscape...) và mã TikZ (LaTeX) */
 import type { GeoElement, GlobalLabelStyle, PointElement } from '../types/geometry';
+import { EXTENSION_DASH, extensionLines } from './extensions';
 import { FORMULA_SIZE, graphGeometry } from './functionGraph';
 import { renderLatexToImage } from './latexRenderer';
 import { computeTickMarks, computeVisibleLine, lineExtentPoints } from './lineLabels';
@@ -38,6 +39,11 @@ function toShapes(elements: GeoElement[], labelStyle?: GlobalLabelStyle): Shape[
   const points: Shape[] = [];
   const text = (x: number, y: number, value: string, size: number, color: string, style = 'italic bold', family = 'serif') =>
     ({ kind: 'text', x, y, text: value, size, color, style, family }) as const;
+
+  // Phần kéo dài nét đứt nằm dưới mọi hình
+  for (const ext of extensionLines(elements)) {
+    shapes.push({ kind: 'path', points: ext.points, stroke: ext.stroke, width: ext.width, dash: EXTENSION_DASH });
+  }
 
   for (const el of shown) {
     const style: Style = {
