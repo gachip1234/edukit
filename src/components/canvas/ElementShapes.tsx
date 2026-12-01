@@ -10,6 +10,7 @@ import {
 } from 'react-konva';
 import type { FunctionElement, GeoElement, GlobalLabelStyle, LatexElement, PointElement } from '../../types/geometry';
 import { computeBindings, isSlider } from '../../utils/dynamicGeometry';
+import { EXTENSION_DASH, extensionLines } from '../../utils/extensions';
 import { FORMULA_SIZE, graphGeometry } from '../../utils/functionGraph';
 import { renderLatexToImage } from '../../utils/latexRenderer';
 import { TABLE_FONT } from '../../utils/valueTable';
@@ -415,6 +416,21 @@ export const ElementShapes: React.FC<ElementShapesProps> = ({
   const points = shown.filter((e): e is PointElement => e.type === 'point');
   return (
     <>
+      {/* Phần kéo dài nét đứt tới giao điểm / chân đường cao nằm ngoài đoạn */}
+      {extensionLines(elements).map((ext, i) => (
+        <KonvaLine
+          key={`extension-${i}`}
+          name="extension"
+          // Xuất riêng phần đang chọn: chỉ giữ khi cả đối tượng được kéo dài và điểm đều được chọn
+          sourceId={ext.sourceId}
+          pointIds={ext.pointIds}
+          points={ext.points}
+          stroke={ext.stroke}
+          strokeWidth={ext.width}
+          dash={EXTENSION_DASH}
+          listening={false}
+        />
+      ))}
       {shown.filter((e) => e.type !== 'point').map(renderShape)}
       {/* Điểm và tên điểm luôn nằm trên các đường */}
       {points.map(renderPoint)}

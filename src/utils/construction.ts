@@ -377,7 +377,35 @@ export function selectionCrossings(elements: GeoElement[], ids: string[]): Cross
   const all = findCrossings(elements, ids);
   if (ids.length === 1) return all;
   const id = (ref: CurveRef) => ('id' in ref ? ref.id : '');
-  return all.filter((c) => ids.includes(id(c.first)) && ids.includes(id(c.second)));
+  const among = all.filter((c) => ids.includes(id(c.first)) && ids.includes(id(c.second)));
+  if (among.length) return among;
+  // Khoanh vùng chọn hai đoạn thì dính cả các điểm đầu mút: chỉ xét phần không phải điểm
+  const shapes = ids.filter((i) => elements.some((e) => e.id === i && e.type !== 'point'));
+  return shapes.length === 2 ? extendedCrossing(elements, shapes[0], shapes[1]) : [];
+}
+
+/** Xa hơn mức này (px) coi như hai đường gần song song, không gợi ý */
+const EXTENSION_LIMIT = 1500;
+
+/** Hai đoạn / tia / đường được chọn chỉ cắt nhau khi kéo dài: giao điểm nằm trên phần kéo dài */
+function extendedCrossing(elements: GeoElement[], a: string, b: string): Crossing[] {
+  const pair = [a, b].map((id) => elements.find((e) => e.id === id));
+  const straight = pair.flatMap((e) => (e && !e.hidden && (e.type === 'segment' || e.type === 'line') ? [e] : []));
+  if (straight.length !== 2) return [];
+  const first = { id: a };
+  const second = { id: b };
+  const hit = intersectionsOf(first, second, elements)[0];
+  if (!hit) return [];
+  /** Khoảng cách từ giao điểm tới phần đang vẽ của đối tượng */
+  const gaps = straight.map((el) => {
+    const { t } = projectOnLine(hit, { x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 });
+    const min = el.type === 'line' && !el.isRay ? -Infinity : 0;
+    const max = el.type === 'line' ? Infinity : 1;
+    return Math.max(0, min - t, t - max) * Math.hypot(el.x2 - el.x1, el.y2 - el.y1);
+  });
+  const taken = elements.some((e) => e.type === 'point' && !e.hidden && Math.hypot(e.x - hit.x, e.y - hit.y) < 2.5);
+  if (taken || Math.max(...gaps) < 0.6 || Math.max(...gaps) > EXTENSION_LIMIT) return [];
+  return [{ x: hit.x, y: hit.y, first, second, index: 0 }];
 }
 
 export function buildPolygon(elements: GeoElement[], vertices: Vec[]): BuildResult {

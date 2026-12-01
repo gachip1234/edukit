@@ -73,6 +73,17 @@ export async function copyStageToClipboard(
       });
     }
 
+    if (mode === 'selection' && selectedIds.length > 0) {
+      stage.find('.extension').forEach((node) => {
+        const points: string[] = node.getAttr('pointIds') ?? [];
+        const kept = selectedIds.includes(node.getAttr('sourceId')) && points.some((id) => selectedIds.includes(id));
+        if (!kept && node.visible()) {
+          node.visible(false);
+          hiddenNodes.push(node);
+        }
+      });
+    }
+
     // Trên màn hình điểm kéo được tô xanh; ảnh xuất dùng đúng màu của điểm
     const dots = stage.find('.point-dot').map((node) => {
       const dot = node as Konva.Circle;
