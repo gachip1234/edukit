@@ -10,15 +10,21 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "@tailwindcss/vite": "^4.3.5",
+    "docx": "^9.16.2",
     "html-to-image": "^1.11.13",
     "katex": "^0.19.1",
     "konva": "^10.10.0",
     "lucide-react": "^1.77.0",
+    "mammoth": "^1.13.1",
+    "mathjax-full": "^3.2.1",
     "mathlive": "^0.111.4",
+    "pdf-lib": "^1.17.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-konva": "^19.3.2",
+    "read-excel-file": "^9.3.24",
     "tailwindcss": "^4.3.5",
     "three": "^0.187.0"
   },
