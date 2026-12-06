@@ -7,9 +7,10 @@ import toanArt from '../app/art/toan.svg';
 import khtnArt from '../app/art/khoa-hoc-tu-nhien.svg';
 import tinArt from '../app/art/tin-hoc.svg';
 import suArt from '../app/art/lich-su-dia-li.svg';
+import chungArt from '../app/art/dung-chung.svg';
 
-export type SubjectId = 'toan' | 'khoa-hoc-tu-nhien' | 'tin-hoc' | 'lich-su-dia-li';
-export type ToolId = 'hinh-phang' | 'hinh-khong-gian';
+export type SubjectId = 'toan' | 'khoa-hoc-tu-nhien' | 'tin-hoc' | 'lich-su-dia-li' | 'dung-chung';
+export type ToolId = 'hinh-phang' | 'hinh-khong-gian' | 'tao-de-kiem-tra';
 
 export interface Subject {
   id: SubjectId;
@@ -79,6 +80,17 @@ export const SUBJECTS: Subject[] = [
     solid: 'bg-[#9a3412]',
     solidText: 'text-[#9a3412]',
   },
+  {
+    id: 'dung-chung',
+    name: 'Dùng chung',
+    description: 'Công cụ cho mọi bộ môn: ra đề kiểm tra, ma trận, đáp án.',
+    planned: ['Đảo đề, tạo nhiều mã đề', 'Phiếu trả lời trắc nghiệm'],
+    art: chungArt,
+    tint: 'bg-[#ffe4e6]',
+    badge: 'bg-[#ffe4e6] text-[#be123c]',
+    solid: 'bg-[#be123c]',
+    solidText: 'text-[#be123c]',
+  },
 ];
 
 export const TOOLS: ToolInfo[] = [
@@ -95,6 +107,13 @@ export const TOOLS: ToolInfo[] = [
     name: 'Hình học không gian',
     summary: 'Khối đa diện, nét khuất tự động',
     description: 'Hình hộp, lập phương, lăng trụ, hình chóp. Xoay hình, nét khuất tự chuyển thành nét đứt.',
+  },
+  {
+    id: 'tao-de-kiem-tra',
+    subject: 'dung-chung',
+    name: 'Tạo đề kiểm tra',
+    summary: 'Ma trận → đề Word và PDF',
+    description: 'Nạp ma trận, bản đặc tả và định hướng; AI soạn câu hỏi theo từng ô; xuất đề, đáp án, ma trận ra Word và PDF theo mẫu chọn được.',
     isNew: true,
   },
 ];

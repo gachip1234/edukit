@@ -1,0 +1,279 @@
+/** Sinh câu hỏi bằng Gemini theo từng hàng của ma trận. Khóa API dùng chung với công cụ Hình phẳng. */
+import { DEFAULT_FIGURE_WIDTH_CM } from './figure';
+import { VALID_TEXT_MODELS, extractCleanJson, getCachedModel, sanitizeModelName, setCachedModel } from '../../../utils/geminiAiService';
+import {
+  LEVELS,
+  QTYPES,
+  levelLabel,
+  newId,
+  typeLabel,
+  type ExamDoc,
+  type Level,
+  type MatrixRow,
+  type QType,
+  type Question,
+} from './model';
+
+export const API_KEY_STORAGE = 'edukit_gemini_api_key';
+export const readApiKey = () => {
+  try {
+    return localStorage.getItem(API_KEY_STORAGE) || '';
+  } catch {
+    return '';
+  }
+};
+export const saveApiKey = (key: string) => {
+  try {
+    localStorage.setItem(API_KEY_STORAGE, key.trim());
+  } catch {
+    /* bỏ qua */
+  }
+};
+
+export interface Want {
+  type: QType;
+  level: Level;
+  count: number;
+}
+
+const LEVEL_HELP: Record<Level, string> = {
+  biet: 'Biết: nhận biết, nhớ lại, nêu được khái niệm, công thức, sự kiện; không cần suy luận nhiều.',
+  hieu: 'Hiểu: giải thích, so sánh, phân biệt, áp dụng trực tiếp một quy tắc vào tình huống quen thuộc.',
+  vd: 'Vận dụng: giải quyết tình huống mới hoặc thực tiễn, cần nhiều bước suy luận hoặc kết hợp kiến thức.',
+};
+
+const FORMAT_HELP: Record<QType, string> = {
+  tn: 'type "tn": "stem" là câu hỏi; "options" đúng 4 phương án (không ghi A., B. ở đầu); "answer" là một chữ cái A, B, C hoặc D. Chỉ MỘT phương án đúng, ba phương án nhiễu hợp lý (lỗi sai thường gặp). Đáp án đúng đặt ở các vị trí khác nhau giữa các câu.',
+  ds: 'type "ds": "stem" là đoạn dẫn hoặc tình huống chung; "statements" đúng 4 ý (không ghi a), b) ở đầu), mỗi ý có "text" và "correct" (true/false). Trộn ý đúng và ý sai, không để cả 4 ý cùng đúng hoặc cùng sai; mức độ các ý tăng dần.',
+  tln: 'type "tln": "stem" là câu hỏi có đáp số duy nhất; "answer" là đáp số ngắn (một số hoặc một từ/cụm rất ngắn), "solution" là lời giải ngắn.',
+  tl: 'type "tl": "stem" là đề bài tự luận, nếu có nhiều ý thì mỗi ý a), b), c) xuống dòng riêng (dùng ký tự xuống dòng \\n); "solution" là hướng dẫn chấm đầy đủ lời giải từng ý và từng bước, mỗi bước ghi điểm trong ngoặc, ví dụ "(0,5 điểm)", tổng điểm các bước bằng điểm của câu.',
+};
+
+function buildPrompt(doc: ExamDoc, row: MatrixRow, wants: Want[], avoid: string[]): string {
+  const { meta, config } = doc;
+  const list = wants
+    .map((w) => `- ${w.count} câu ${typeLabel(w.type).toLowerCase()}, mức ${levelLabel(w.level)} (mỗi câu ${String(config.points[w.type]).replace('.', ',')} điểm)`)
+    .join('\n');
+  const types = [...new Set(wants.map((w) => w.type))];
+  const levels = [...new Set(wants.map((w) => w.level))];
+  return `Bạn là giáo viên giàu kinh nghiệm, đang ra đề kiểm tra bằng tiếng Việt theo ma trận và bản đặc tả.
+
+THÔNG TIN ĐỀ
+- Môn: ${meta.subject}, lớp ${meta.grade}. Kỳ kiểm tra: ${meta.examName}. Thời gian: ${meta.minutes} phút.
+${doc.orientation.trim() ? `- Định hướng của bài kiểm tra:\n"""\n${doc.orientation.trim().slice(0, 3000)}\n"""` : ''}
+
+NỘI DUNG CẦN RA CÂU
+- Chủ đề: ${row.topic || '(không ghi)'}
+- Đơn vị kiến thức: ${row.unit || '(không ghi)'}
+- Yêu cầu cần đạt (đặc tả): ${row.spec || '(không ghi, bám theo chương trình môn học hiện hành)'}
+
+CẦN TẠO CHÍNH XÁC
+${list}
+
+MỨC ĐỘ
+${levels.map((l) => `- ${LEVEL_HELP[l]}`).join('\n')}
+
+ĐỊNH DẠNG TỪNG LOẠI
+${types.map((t) => `- ${FORMAT_HELP[t]}`).join('\n')}
+
+QUY TẮC
+- Câu hỏi phải bám sát đặc tả, đúng kiến thức và đúng mức độ, rõ ràng, một cách hiểu duy nhất, văn phong phù hợp học sinh lớp ${meta.grade}.
+- Mọi trường hợp đều ghi "solution": lời giải hoặc giải thích ngắn gọn cho giáo viên.
+- Mọi công thức, ký hiệu toán học, vật lí, hóa học viết bằng LaTeX đặt trong dấu $...$, ví dụ $x^2$, $\\frac{a}{b}$, $\\sqrt{x+1}$, $x\\le 2$, $\\pi$, $60^\\circ$, $\\overrightarrow{AB}$, $\\widehat{ABC}$, $\\triangle ABC$, $\\Delta ABC \\sim \\Delta DEF$, $\\mathrm{H_2SO_4}$, $v=5\\ \\text{m/s}$. Công thức dài hoặc quan trọng đứng riêng một dòng dùng $$...$$. Số thập phân trong công thức viết $2{,}5$. Chữ thường (không phải công thức) để ngoài dấu $. Trong chuỗi JSON nhớ nhân đôi dấu gạch chéo ngược (\\\\frac).
+- Nếu câu hỏi cần hình hình học hoặc đồ thị hàm số để làm được, thêm trường "figure" là CHUỖI JSON mô tả hình (xem mẫu bên dưới) và trong đề không mô tả lại hình bằng lời quá dài. Câu không cần hình thì để "figure" là chuỗi rỗng. Chỉ khai báo điểm có tọa độ đúng với số liệu trong đề (ví dụ tam giác vuông cân thì tọa độ phải thể hiện đúng), không vẽ số đo trên hình trừ khi dùng "angles" hoặc "texts".
+${FIGURE_HELP}
+- Không lặp ý giữa các câu${avoid.length ? ', và không trùng với các câu đã có sau đây:\n' + avoid.map((s) => `  + ${s.slice(0, 140)}`).join('\n') : '.'}
+- Trả về JSON đúng dạng {"questions":[{"type","level","stem","options","answer","statements","solution","figure"}]}. "level" là một trong "biet", "hieu", "vd". Trường không dùng thì để mảng rỗng hoặc chuỗi rỗng.`;
+}
+
+const FIGURE_HELP = `MẪU "figure" (chuỗi JSON, mọi trường tùy chọn):
+  {"points":{"A":[0,3],"B":[-2,0],"C":[4,0],"H":[0,0]},"polygons":[["A","B","C"]],"segments":[["A","H","dashed"]],"circles":[{"center":"O","radius":2}],"right_angles":[["A","H","B"]],"angles":[{"points":["B","A","C"],"label":"60°"}],"ticks":[["A","B"],["A","C"]],"texts":[{"at":[1,1],"text":"a"}],"hide_labels":["H"]}
+  - "points": tên điểm → [x,y]; "polygons": danh sách đa giác theo tên đỉnh; "segments": [điểm1, điểm2] hoặc thêm "dashed" cho nét đứt; "circles": tâm + "radius" hoặc "through" (đi qua điểm); "right_angles": [điểm1, đỉnh góc vuông, điểm2]; "angles": cung góc với nhãn; "ticks": gạch đánh dấu hai đoạn bằng nhau.
+  - Đồ thị hàm số: {"graph":{"expr":"x^2-2*x","x":[-2,4],"y":[-2,8],"points":[[1,-1,"I"]]}} (dùng x, ^, sin, cos, sqrt, abs, ln).
+  - Giá trị số trong JSON viết dạng số thập phân có dấu chấm.`;
+
+const SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    questions: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          type: { type: 'STRING', enum: ['tn', 'ds', 'tln', 'tl'] },
+          level: { type: 'STRING', enum: ['biet', 'hieu', 'vd'] },
+          stem: { type: 'STRING' },
+          options: { type: 'ARRAY', items: { type: 'STRING' } },
+          answer: { type: 'STRING' },
+          statements: {
+            type: 'ARRAY',
+            items: { type: 'OBJECT', properties: { text: { type: 'STRING' }, correct: { type: 'BOOLEAN' } }, required: ['text', 'correct'] },
+          },
+          solution: { type: 'STRING' },
+          figure: { type: 'STRING' },
+        },
+        required: ['type', 'level', 'stem', 'solution'],
+      },
+    },
+  },
+  required: ['questions'],
+};
+
+export class AiError extends Error {}
+
+async function callGemini(prompt: string, signal?: AbortSignal): Promise<string> {
+  const key = readApiKey().trim();
+  if (!key) throw new AiError('Chưa có Gemini API Key. Bấm nút 🔑 để nhập khóa (dùng chung với công cụ Hình học phẳng).');
+  const preferred = sanitizeModelName(getCachedModel());
+  const queue = [preferred, ...VALID_TEXT_MODELS.filter((m) => m !== preferred)];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120000);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    for (let i = 0; i < queue.length; i++) {
+      const model = queue[i];
+      const generationConfig: Record<string, unknown> = {
+        maxOutputTokens: 16384,
+        responseMimeType: 'application/json',
+        responseSchema: SCHEMA,
+        thinkingConfig: { thinkingLevel: 'low' },
+      };
+      const send = () =>
+        fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig }),
+          signal: controller.signal,
+        });
+      let res = await send();
+      if (res.status === 400) {
+        const t = await res.clone().text().catch(() => '');
+        if (/thinking/i.test(t)) {
+          delete generationConfig.thinkingConfig;
+          res = await send();
+        }
+      }
+      if (res.status === 404 && i < queue.length - 1) continue;
+      if (res.status === 429) throw new AiError('API Key đang chạm giới hạn lượt gọi. Đợi khoảng một phút rồi bấm tạo tiếp (các câu đã tạo vẫn được giữ).');
+      if (res.status === 503) throw new AiError('Máy chủ Google đang quá tải. Đợi vài giây rồi thử lại.');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const msg: string = err?.error?.message || `HTTP ${res.status}`;
+        if (/api key|permission|unauth/i.test(msg) || res.status === 401 || res.status === 403) throw new AiError('API Key không hợp lệ hoặc chưa được cấp quyền. Kiểm tra lại khóa.');
+        throw new AiError(`Lỗi từ Google (${model}): ${msg}`);
+      }
+      const data = await res.json();
+      const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('') ?? '';
+      if (!text) throw new AiError('AI không trả về nội dung. Thử lại.');
+      setCachedModel(model);
+      return text;
+    }
+    throw new AiError('Không có mô hình Gemini nào dùng được với khóa này.');
+  } catch (e) {
+    if (e instanceof AiError) throw e;
+    if (signal?.aborted) throw new AiError('Đã dừng.');
+    if ((e as Error)?.name === 'AbortError') throw new AiError('Quá thời gian chờ AI. Thử lại hoặc giảm số câu mỗi lần.');
+    throw new AiError(`Không kết nối được tới Gemini: ${(e as Error)?.message ?? e}`);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+/** Giữ công thức LaTeX; đưa \( \) và \[ \] về $ và $$, bỏ dấu $ lẻ */
+export function tidyMath(input: string): string {
+  let s = input.replace(/\r/g, '').replace(/\\\(([\s\S]+?)\\\)/g, '$$$1$').replace(/\\\[([\s\S]+?)\\\]/g, '$$$$$1$$$$');
+  const stripped = s.replace(/\$\$|\\\$/g, '');
+  if (((stripped.match(/\$/g) ?? []).length % 2) === 1) s = s.replace(/(?<!\\)\$/g, '');
+  return s;
+}
+const str = (v: unknown) => (typeof v === 'string' ? tidyMath(v).trim() : '');
+
+/** Chuẩn hóa một câu AI trả về; null nếu thiếu phần bắt buộc */
+export function normalizeQuestion(raw: unknown, rowId: string, points: Record<QType, number>): Question | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const type = QTYPES.find((t) => t.id === r.type)?.id;
+  const level = LEVELS.find((l) => l.id === r.level)?.id;
+  if (!type || !level) return null;
+  const stem = str(r.stem);
+  if (!stem) return null;
+  const q: Question = { id: newId('q'), rowId, type, level, stem, options: [], answer: '', statements: [], solution: str(r.solution), points: points[type] };
+  if (type === 'tn') {
+    const opts = Array.isArray(r.options) ? r.options.map((o) => str(o).replace(/^[A-Da-d][.):]\s+/, '')) : [];
+    const answer = str(r.answer).toUpperCase().match(/[A-D]/)?.[0] ?? '';
+    if (opts.length !== 4 || opts.some((o) => !o) || !answer) return null;
+    q.options = opts;
+    q.answer = answer;
+  } else if (type === 'ds') {
+    const st = Array.isArray(r.statements) ? r.statements : [];
+    const items = st
+      .map((s) => ({ text: str((s as { text?: unknown })?.text).replace(/^[a-d][.)]\s+/i, ''), correct: (s as { correct?: unknown })?.correct === true }))
+      .filter((s) => s.text);
+    if (items.length !== 4) return null;
+    q.statements = items;
+  } else if (type === 'tln') {
+    q.answer = str(r.answer);
+    if (!q.answer) return null;
+  } else if (!q.solution) {
+    return null;
+  }
+  const fig = str(r.figure);
+  if (fig) {
+    try {
+      const v = JSON.parse(fig);
+      if (typeof v === 'object' && v !== null && !Array.isArray(v)) q.figure = { spec: JSON.stringify(v, null, 2), widthCm: DEFAULT_FIGURE_WIDTH_CM };
+    } catch {
+      /* bỏ hình nếu AI trả JSON hỏng; câu hỏi vẫn dùng được */
+    }
+  }
+  return q;
+}
+
+/** Tạo câu cho một hàng ma trận. Trả về các câu hợp lệ và số câu còn thiếu. */
+export async function generateForRow(
+  doc: ExamDoc,
+  row: MatrixRow,
+  wants: Want[],
+  signal?: AbortSignal,
+): Promise<{ questions: Question[]; missing: number }> {
+  const asked = wants.filter((w) => w.count > 0);
+  if (asked.length === 0) return { questions: [], missing: 0 };
+  const avoid = doc.questions.filter((q) => q.rowId === row.id).map((q) => q.stem);
+  const prompt = buildPrompt(doc, row, asked, avoid);
+  let parsed: { questions?: unknown[] } | null = null;
+  for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+    const text = await callGemini(prompt, signal);
+    try {
+      parsed = extractCleanJson(text);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!parsed || !Array.isArray(parsed.questions)) throw new AiError('AI trả về dữ liệu không đọc được. Bấm tạo lại.');
+  // Nhận đúng số câu theo từng ô, bỏ phần dư
+  const quota = new Map(asked.map((w) => [`${w.type}:${w.level}`, w.count]));
+  const questions: Question[] = [];
+  for (const raw of parsed.questions) {
+    const q = normalizeQuestion(raw, row.id, doc.config.points);
+    if (!q) continue;
+    const key = `${q.type}:${q.level}`;
+    const left = quota.get(key) ?? 0;
+    if (left <= 0) continue;
+    quota.set(key, left - 1);
+    questions.push(q);
+  }
+  const missing = [...quota.values()].reduce((a, b) => a + b, 0);
+  return { questions, missing };
+}
+
+/** Tạo lại một câu, giữ nguyên hàng, loại và mức */
+export async function regenerateQuestion(doc: ExamDoc, old: Question, signal?: AbortSignal): Promise<Question> {
+  const row = doc.rows.find((r) => r.id === old.rowId);
+  if (!row) throw new AiError('Câu này không còn thuộc hàng nào của ma trận.');
+  const others = { ...doc, questions: doc.questions.filter((q) => q.rowId !== old.rowId || q.id !== old.id) };
+  const { questions } = await generateForRow(others, row, [{ type: old.type, level: old.level, count: 1 }], signal);
+  if (questions.length === 0) throw new AiError('AI chưa tạo được câu hợp lệ. Bấm thử lại.');
+  return { ...questions[0], id: old.id };
+}

@@ -8,6 +8,7 @@ import { SUBJECTS, TOOLS, type ToolId } from '../tools/registry';
 const TOOL_COMPONENTS: Record<ToolId, React.LazyExoticComponent<React.ComponentType>> = {
   'hinh-phang': lazy(() => import('../App')),
   'hinh-khong-gian': lazy(() => import('../tools/toan/hinh-khong-gian/SolidApp')),
+  'tao-de-kiem-tra': lazy(() => import('../tools/dung-chung/tao-de-kiem-tra/ExamApp')),
 };
 
 const Loading = () => (
