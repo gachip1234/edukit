@@ -26,7 +26,7 @@ import {
   type QType,
 } from './model';
 import { BUILTIN_TEMPLATES, loadCustomTemplates, normalizeTemplate, saveCustomTemplates } from './templates';
-import { TEMPLATE_CSV, bestTable, extractMeta, parseGrid, readCsv, readDocx, readXlsxGrids } from './parseMatrix';
+import { TEMPLATE_CSV, extractMeta, parseDocxTables, parseGrid, readCsv, readDocx, readXlsxGrids } from './parseMatrix';
 import { buildBlocks, hasMath } from './examDoc';
 import { useMathEngine } from './useMath';
 import { Preview } from './Preview';
@@ -125,8 +125,7 @@ export const ExamApp: React.FC = () => {
       } else if (name.endsWith('.docx')) {
         const content = await readDocx(file);
         paragraphs = content.paragraphs;
-        const table = bestTable(content.tables);
-        result = table ? parseGrid(table) : { rows: [], notes: ['Không thấy bảng ma trận trong tệp Word này.'] };
+        result = parseDocxTables(content.tables);
       } else {
         throw new Error('Chỉ nhận tệp .xlsx, .csv hoặc .docx.');
       }
