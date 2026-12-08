@@ -1,7 +1,7 @@
 /** Hình kèm câu hỏi: hình hình học / đồ thị vẽ ngay trên trình duyệt, hoặc tranh minh họa tình huống thực tế do Gemini vẽ. */
 import { generateScene } from '../../toan/hinh-thuc-te/imageAi';
 import type { Figure, Question } from './model';
-import { SpecError, specToSvg, svgToPng } from './figureSvg';
+import { SpecError, checkSpec, specToSvg, svgToPng } from './figureSvg';
 
 export const DEFAULT_FIGURE_WIDTH_CM = 8;
 export const SCENE_WIDTH_CM = 10;
@@ -64,6 +64,8 @@ export async function renderFigure(specText: string, signal?: AbortSignal): Prom
       const img = await generateScene(spec.scene, signal);
       return await toPng(img.src);
     }
+    const problems = checkSpec(spec);
+    if (problems.length) throw new FigureError(`Hình chưa khớp số liệu: ${problems.join('; ')}. Sửa tọa độ hoặc số đo rồi vẽ lại.`);
     const svg = specToSvg(spec);
     return { png: await svgToPng(svg), ratio: svg.h / svg.w };
   } catch (e) {
@@ -97,4 +99,14 @@ export async function drawMissing(questions: Question[], signal?: AbortSignal): 
     out.push(q);
   }
   return { questions: out, failed, lastError };
+}
+
+/** Các điểm không khớp giữa hình và số liệu ghi trên hình (rỗng nếu ổn hoặc không phải hình hình học) */
+export function figureProblems(specText: string): string[] {
+  try {
+    const spec = parseSpec(specText);
+    return typeof spec.scene === 'string' ? [] : checkSpec(spec);
+  } catch (e) {
+    return [(e as Error).message];
+  }
 }
