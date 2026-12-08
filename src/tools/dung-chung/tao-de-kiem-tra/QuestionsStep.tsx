@@ -23,14 +23,9 @@ const FigureEditor: React.FC<{ q: Question; onChange: (q: Question) => void }> =
   const fig = q.figure;
   if (!fig) {
     return (
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => onChange({ ...q, figure: { spec: FIGURE_EXAMPLE, widthCm: DEFAULT_FIGURE_WIDTH_CM } })} className={btnCls}>
-          <ImagePlus className="w-4 h-4" /> Thêm hình hình học / đồ thị
-        </button>
-        <button type="button" onClick={() => onChange({ ...q, figure: { spec: SCENE_EXAMPLE, widthCm: SCENE_WIDTH_CM } })} className={btnCls}>
-          <ImagePlus className="w-4 h-4" /> Thêm tranh tình huống thực tế (AI)
-        </button>
-      </div>
+      <button type="button" onClick={() => onChange({ ...q, figure: { spec: FIGURE_EXAMPLE, widthCm: DEFAULT_FIGURE_WIDTH_CM } })} className={`${btnCls} self-start`}>
+        <ImagePlus className="w-4 h-4" /> Thêm hình hình học / đồ thị / biểu đồ
+      </button>
     );
   }
   const draw = async () => {
@@ -73,6 +68,66 @@ const FigureEditor: React.FC<{ q: Question; onChange: (q: Question) => void }> =
       ) : (
         !busy && <p className="text-xs text-amber-700">Hình chưa được vẽ, bấm "{isScene(fig.spec) ? 'Tạo tranh' : 'Vẽ hình'}". Câu chưa có ảnh sẽ xuất ra không kèm hình.</p>
       )}
+    </fieldset>
+  );
+};
+
+const sceneText = (spec: string) => {
+  try {
+    const v = JSON.parse(spec) as { scene?: unknown };
+    return typeof v.scene === 'string' ? v.scene : '';
+  } catch {
+    return '';
+  }
+};
+
+const SceneEditor: React.FC<{ q: Question; onChange: (q: Question) => void }> = ({ q, onChange }) => {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const sc = q.scene;
+  if (!sc) {
+    return (
+      <button type="button" onClick={() => onChange({ ...q, scene: { spec: SCENE_EXAMPLE, widthCm: SCENE_WIDTH_CM } })} className={`${btnCls} self-start`}>
+        <ImagePlus className="w-4 h-4" /> Thêm tranh tình huống thực tế (AI vẽ)
+      </button>
+    );
+  }
+  const draw = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      onChange({ ...q, scene: await drawFigure(sc) });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset className="flex flex-col gap-2 border border-slate-200 rounded-lg p-2.5">
+      <legend className="text-xs font-semibold text-slate-600 px-1">Tranh minh họa tình huống thực tế (Gemini vẽ, cần khóa API)</legend>
+      <textarea
+        value={sceneText(sc.spec)}
+        onChange={(e) => onChange({ ...q, scene: { ...sc, spec: JSON.stringify({ scene: e.target.value }), png: undefined } })}
+        rows={2}
+        className={areaCls}
+        aria-label="Mô tả cảnh"
+        placeholder="Mô tả cảnh: nhân vật, vật thể, vị trí (không ghi số liệu hay chữ)"
+      />
+      <div className="flex flex-wrap items-end gap-2">
+        <button type="button" onClick={draw} disabled={busy} className={primaryCls}>
+          {busy ? 'Đang vẽ…' : sc.png ? 'Tạo lại tranh' : 'Tạo tranh'}
+        </button>
+        <label className="text-xs font-semibold text-slate-600 w-28">
+          Rộng (cm)
+          <input type="number" min={3} max={17} step={0.5} value={sc.widthCm} onChange={(e) => onChange({ ...q, scene: { ...sc, widthCm: Math.max(3, Math.min(17, Number(e.target.value) || SCENE_WIDTH_CM)) } })} className={`${inputCls} mt-1 font-normal`} />
+        </label>
+        <button type="button" onClick={() => onChange({ ...q, scene: undefined })} className={`${btnCls} text-rose-700`}>
+          <Trash2 className="w-4 h-4" /> Xóa tranh
+        </button>
+      </div>
+      {err && <p role="alert" className="text-xs font-semibold text-rose-700">{err}</p>}
+      {sc.png ? <img src={sc.png} alt="Tranh minh họa của câu hỏi" className="max-h-64 self-start border border-slate-200 bg-white rounded" /> : !busy && <p className="text-xs text-amber-700">Tranh chưa được tạo, bấm "Tạo tranh". Câu chưa có tranh sẽ xuất ra không kèm tranh.</p>}
     </fieldset>
   );
 };
@@ -142,6 +197,7 @@ const QuestionEditor: React.FC<{ q: Question; busy: boolean; engine: MathEngine 
               <input value={q.answer} onChange={(e) => onChange({ ...q, answer: e.target.value })} className={`${inputCls} mt-1 font-normal`} />
             </label>
           )}
+          <SceneEditor q={q} onChange={onChange} />
           <FigureEditor q={q} onChange={onChange} />
           <label className="text-xs font-semibold text-slate-600">
             {q.type === 'tl' ? 'Hướng dẫn chấm (ghi điểm từng bước trong ngoặc)' : 'Lời giải ngắn (giáo viên xem)'}
@@ -197,7 +253,7 @@ export const QuestionsStep: React.FC<Props> = ({ doc, setDoc, notify }) => {
         made += res.questions.length;
         short += res.missing;
         if (res.questions.length) setDoc((d) => ({ ...d, questions: [...d.questions, ...res.questions] }));
-        const withFig = res.questions.filter((q) => q.figure);
+        const withFig = res.questions.filter((q) => q.figure || q.scene);
         if (withFig.length) {
           const drawn = await drawMissing(withFig, ctrl.signal);
           failedFigs += drawn.failed;

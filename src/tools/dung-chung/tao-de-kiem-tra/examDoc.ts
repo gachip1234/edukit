@@ -146,6 +146,7 @@ function questionBlocks(doc: ExamDoc, q: Question, n: number): Block[] {
   lines.forEach((line, i) => {
     out.push(...paraSplit(i === 0 ? [r(label, { b: true }), ...parseRuns(line)] : parseRuns(line), { align: 'justify', before: i === 0 ? 4 : 0, keepNext: q.type !== 'tl' }));
   });
+  if (q.scene?.png) out.push({ k: 'img', src: q.scene.png, widthCm: q.scene.widthCm, ratio: q.scene.ratio || 0.67 });
   if (q.figure?.png) out.push({ k: 'img', src: q.figure.png, widthCm: q.figure.widthCm, ratio: q.figure.ratio || 0.75 });
   if (q.type === 'tn') {
     out.push({ k: 'options', items: q.options.map((o, i) => [r(`${'ABCD'[i]}. `, { b: true }), ...parseRuns(o)]), cols: optionColumns(q, doc.template.optionColumns) });

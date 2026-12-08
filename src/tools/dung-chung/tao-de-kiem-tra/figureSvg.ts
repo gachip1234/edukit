@@ -485,11 +485,11 @@ const FILLS = ['#bfdbfe', '#fde68a', '#bbf7d0', '#fecaca', '#ddd6fe', '#fed7aa',
 
 function chart(spec: Record<string, unknown>): SvgImage {
   const c = spec.chart as { type?: unknown; title?: unknown; data?: unknown; unit?: unknown; showValues?: unknown };
-  const data = (Array.isArray(c.data) ? c.data : []).map((d) => {
+  const data = (c.type === 'bar' && Array.isArray((c as { series?: unknown }).series) ? [] : Array.isArray(c.data) ? c.data : []).map((d) => {
     if (!Array.isArray(d) || d.length < 2) throw new SpecError("Mỗi mục của 'data' có dạng [\"Tên\", giá trị]");
     return { name: String(d[0]), v: num(d[1], 'Giá trị') };
   });
-  if (data.length < 2 || data.length > 12) throw new SpecError('Biểu đồ cần từ 2 đến 12 mục');
+  if (c.type === 'pie' && (data.length < 2 || data.length > 12)) throw new SpecError('Biểu đồ cần từ 2 đến 12 mục');
   if (data.some((d) => d.v < 0)) throw new SpecError('Giá trị không được âm');
   const unitS = typeof c.unit === 'string' ? c.unit : '';
   const title = typeof c.title === 'string' ? c.title : '';
@@ -521,30 +521,79 @@ function chart(spec: Record<string, unknown>): SvgImage {
     if (title) out.push(txt(W / 2, 24, title, 24, 'middle', 'bold'));
     return wrap(out.join(''), W, H);
   }
-  // biểu đồ cột
-  const H = 400 + top - 20;
-  const L = 70;
-  const B = H - 70;
-  const plotW = W - L - 30;
-  const max = Math.max(...data.map((d) => d.v)) || 1;
+  // biểu đồ cột (một dãy hoặc cột kép/nhiều dãy)
+  const cc = c as { categories?: unknown; series?: unknown };
+  let cats: string[];
+  let series: { name: string; values: number[] }[];
+  if (Array.isArray(cc.series) && Array.isArray(cc.categories)) {
+    cats = cc.categories.map(String);
+    series = cc.series.map((x) => {
+      const o = x as { name?: unknown; values?: unknown };
+      if (!Array.isArray(o.values) || o.values.length !== cats.length) throw new SpecError("Mỗi dãy trong 'series' cần 'values' có số phần tử bằng số 'categories'");
+      return { name: String(o.name ?? ''), values: o.values.map((v) => num(v, 'Giá trị')) };
+    });
+  } else {
+    cats = data.map((d) => d.name);
+    series = [{ name: '', values: data.map((d) => d.v) }];
+  }
+  if (series.length < 1 || series.length > 4) throw new SpecError('Biểu đồ cột có từ 1 đến 4 dãy');
+  const multi = series.length > 1;
+  const slot = Math.max(86, Math.min(150, 560 / cats.length));
+  const Wb = Math.round(110 + slot * cats.length);
+  const hasUnit = !!unitS && unitS !== '%';
+  const topB = (title ? 56 : 24) + (hasUnit ? 24 : 0) + (multi ? 34 : 0);
+  const H = topB + 300 + 80;
+  const L = 64;
+  const B = topB + 300;
+  const plotW = Wb - L - 24;
+  const max = Math.max(...series.flatMap((x) => x.values)) || 1;
   const step = niceStep(0, max * 1.05);
   const yMax = Math.ceil((max * 1.02) / step) * step;
-  const Y = (v: number) => B - (v / yMax) * (B - top - 10);
+  const Y = (v: number) => B - (v / yMax) * 280;
   for (let v = 0; v <= yMax + 1e-9; v += step) {
     out.push(`<line x1="${L}" y1="${f(Y(v))}" x2="${L + plotW}" y2="${f(Y(v))}" stroke="${v === 0 ? INK : '#e5e7eb'}" stroke-width="${v === 0 ? 2.4 : 1.2}"/>`);
     out.push(txt(L - 10, Y(v), fmt(v), 19, 'end'));
   }
-  out.push(`<line x1="${L}" y1="${top - 4}" x2="${L}" y2="${B}" stroke="${INK}" stroke-width="2.4"/>`);
-  const bw = plotW / data.length;
-  data.forEach((d, i) => {
-    const x = L + bw * i + bw * 0.18;
-    out.push(`<rect x="${f(x)}" y="${f(Y(d.v))}" width="${f(bw * 0.64)}" height="${f(B - Y(d.v))}" fill="${FILLS[i % FILLS.length]}" stroke="${INK}" stroke-width="2"/>`);
-    if (c.showValues !== false) out.push(txt(x + bw * 0.32, Y(d.v) - 13, fmt(d.v), 19));
-    out.push(txt(x + bw * 0.32, B + 24, d.name, 20));
+  out.push(`<line x1="${L}" y1="${f(Y(yMax) - 6)}" x2="${L}" y2="${B}" stroke="${INK}" stroke-width="2.4"/>`);
+  const gw = plotW / cats.length;
+  const bw = (gw * 0.76) / series.length;
+  const fs = Math.max(15, Math.min(20, Math.floor((gw * 0.95) / 6.5)));
+  const wrapLabel = (t: string) => {
+    const maxChars = Math.max(5, Math.floor((gw * 0.95) / (fs * 0.5)));
+    if (t.length <= maxChars) return [t];
+    const words = t.split(' ');
+    const lines: string[] = [];
+    let cur = '';
+    for (const w of words) {
+      if (cur && (cur + ' ' + w).length > maxChars) {
+        lines.push(cur);
+        cur = w;
+      } else cur = cur ? cur + ' ' + w : w;
+    }
+    if (cur) lines.push(cur);
+    return lines.slice(0, 3);
+  };
+  cats.forEach((name, i) => {
+    const x0 = L + gw * i + gw * 0.12;
+    series.forEach((sr, k) => {
+      const v = sr.values[i];
+      const x = x0 + bw * k;
+      out.push(`<rect x="${f(x)}" y="${f(Y(v))}" width="${f(bw)}" height="${f(B - Y(v))}" fill="${FILLS[(multi ? k : i) % FILLS.length]}" stroke="${INK}" stroke-width="2"/>`);
+      if (c.showValues !== false) out.push(txt(x + bw / 2, Y(v) - 12, fmt(v), Math.min(19, Math.floor(bw * 0.55) + 4)));
+    });
+    wrapLabel(name).forEach((ln, j) => out.push(txt(L + gw * i + gw / 2, B + 24 + j * (fs + 3), ln, fs)));
   });
-  if (unitS && unitS !== '%') out.push(txt(L, top - 18, `(${unitS})`, 18, 'start'));
-  if (title) out.push(txt(W / 2, 24, title, 24, 'middle', 'bold'));
-  return wrap(out.join(''), W, H);
+  if (multi) {
+    let lx = L;
+    series.forEach((sr, k) => {
+      out.push(`<rect x="${lx}" y="${topB - 36}" width="20" height="20" fill="${FILLS[k % FILLS.length]}" stroke="${INK}" stroke-width="1.8"/>`);
+      out.push(txt(lx + 28, topB - 26, sr.name, 20, 'start'));
+      lx += 52 + sr.name.length * 11;
+    });
+  }
+  if (hasUnit) out.push(txt(L, topB - (multi ? 56 : 14) - 8, `(${unitS})`, 18, 'start'));
+  if (title) out.push(txt(Wb / 2, 26, title, 24, 'middle', 'bold'));
+  return wrap(out.join(''), Wb, H);
 }
 
 function wrap(body: string, w: number, h: number): SvgImage {

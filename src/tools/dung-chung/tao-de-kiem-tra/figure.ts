@@ -87,16 +87,18 @@ export async function drawMissing(questions: Question[], signal?: AbortSignal): 
   let lastError = '';
   const out: Question[] = [];
   for (const q of questions) {
-    if (q.figure && !q.figure.png && !signal?.aborted) {
+    let next = q;
+    for (const field of ['figure', 'scene'] as const) {
+      const fig = next[field];
+      if (!fig || fig.png || signal?.aborted) continue;
       try {
-        out.push({ ...q, figure: await drawFigure(q.figure, signal) });
-        continue;
+        next = { ...next, [field]: await drawFigure(fig, signal) };
       } catch (e) {
         failed++;
         lastError = (e as Error).message;
       }
     }
-    out.push(q);
+    out.push(next);
   }
   return { questions: out, failed, lastError };
 }

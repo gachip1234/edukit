@@ -3,12 +3,14 @@
  * Ma trận thật mỗi nơi một kiểu (ô gộp, hai ba hàng tiêu đề), nên bộ đọc nhận cột theo chữ trong tiêu đề
  * và báo lại những gì đã nhận để giáo viên sửa trên bảng nếu cần.
  */
-import { QTYPES, cellKey, newId, type ExamMeta, type Level, type MatrixRow, type QType } from './model';
+import { QTYPES, cellKey, newId, type ExamConfig, type ExamMeta, type Level, type MatrixRow, type QType } from './model';
 
 export type Grid = string[][];
 
 export interface ParseResult {
   rows: MatrixRow[];
+  /** Trọng số chia điểm tự luận cho từng ô khi ma trận không ghi điểm: số ý của bài × hệ số mức độ */
+  essayWeights?: { rowId: string; key: string; w: number }[];
   /** Những gì đã nhận ra, để hiện cho người dùng kiểm tra */
   notes: string[];
 }
@@ -238,6 +240,18 @@ export function parseGrid(input: Grid): ParseResult {
     else cur.sum += p;
     cellPts.set(id, cur);
   }
+  const itemsOfBai = new Map<string, number>();
+  for (const k of items) if (k.startsWith('tl')) itemsOfBai.set(k.replace(/[a-z]+$/, ''), (itemsOfBai.get(k.replace(/[a-z]+$/, '')) ?? 0) + 1);
+  const LW: Record<Level, number> = { biet: 1, hieu: 1.25, vd: 1.6 };
+  const weights = new Map<string, { rowId: string; key: string; w: number }>();
+  for (const [bai, { row, type, level }] of occ) {
+    if (type !== 'tl') continue;
+    const key = cellKey(type, level);
+    const id = `${row}|${key}`;
+    const cur = weights.get(id) ?? { rowId: rows[row].id, key, w: 0 };
+    cur.w += (itemsOfBai.get(bai) ?? 1) * LW[level];
+    weights.set(id, cur);
+  }
   let pointsFound = false;
   if (allPts && itemPts.size) {
     for (const c of cellPts.values()) {
@@ -260,7 +274,29 @@ export function parseGrid(input: Grid): ParseResult {
   );
   if (ignored.length) notes.push(`Bỏ qua cột tổng/tỉ lệ: ${[...new Set(ignored)].slice(0, 4).join(', ')}.`);
   if (specCol < 0) notes.push('Chưa thấy cột "Yêu cầu cần đạt". Hãy bổ sung đặc tả ở bước Ma trận để AI ra câu sát hơn.');
-  return { rows, notes };
+  return { rows, notes, essayWeights: pointsFound ? undefined : [...weights.values()] };
+}
+
+/**
+ * Ma trận không ghi điểm: chia phần điểm còn lại cho các bài tự luận theo số ý và mức độ,
+ * làm tròn 0,25 và dồn phần dư vào bài nặng nhất để tổng đúng bằng tổng điểm của đề.
+ */
+export function allocateEssayPoints(res: ParseResult, config: ExamConfig): void {
+  const ws = res.essayWeights;
+  if (!ws?.length) return;
+  let other = 0;
+  for (const r of res.rows) for (const t of QTYPES) if (t.id !== 'tl') for (const l of ['biet', 'hieu', 'vd'] as Level[]) other += (r.cells[cellKey(t.id, l)] ?? 0) * config.points[t.id];
+  const pool = config.totalPoints - other;
+  const sum = ws.reduce((a, x) => a + x.w, 0);
+  if (pool <= 0 || sum <= 0) return;
+  const share = ws.map((x) => Math.round(((pool * x.w) / sum) * 4) / 4);
+  const diff = Math.round((pool - share.reduce((a, b) => a + b, 0)) * 100) / 100;
+  share[share.indexOf(Math.max(...share))] += diff;
+  ws.forEach((x, i) => {
+    const row = res.rows.find((r) => r.id === x.rowId)!;
+    (row.cellPoints ??= {})[x.key] = Math.round(share[i] * 100) / 100;
+  });
+  res.notes.push(`Ma trận không ghi điểm từng câu nên điểm tự luận (${String(Math.round(pool * 100) / 100).replace('.', ',')} điểm) được chia theo số ý và mức độ; kiểm tra và sửa ở bước Câu hỏi.`);
 }
 
 // ---------- Đọc tệp ----------

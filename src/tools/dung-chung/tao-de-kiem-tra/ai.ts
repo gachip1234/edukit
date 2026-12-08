@@ -75,12 +75,12 @@ QUY TẮC
   + Hệ phương trình dùng \\begin{cases} ... \\end{cases}, ngoặc co giãn dùng \\left( ... \\right), hàm số dùng \\sin, \\cos, \\tan, \\log, \\ln. Không dùng \\( \\), \\[ \\], không chèn ký tự Unicode như ≤ ≥ √ ² trong công thức, không để dấu $ lẻ.
   + Mỗi biểu thức đặt trọn trong một cặp $...$ (đừng cắt nhỏ "x" và "= 3" thành hai công thức). Trong chuỗi JSON nhớ nhân đôi dấu gạch chéo ngược (\\\\dfrac).
 - "stem" chỉ chứa nội dung câu hỏi: KHÔNG ghi "Bài 5", "Câu 2" hay số điểm "(1,0 điểm)" ở đầu (đề tự đánh số và ghi điểm).
-- Hình trong đề: có hai loại, chỉ thêm khi thật sự cần, câu không cần hình thì để "figure" là chuỗi rỗng.
+- Hình trong đề: chỉ thêm khi thật sự cần; "figure" để chuỗi rỗng và "scene" để chuỗi rỗng nếu không cần.
   + Hình hình học hoặc đồ thị hàm số cần để làm được bài: "figure" là CHUỖI JSON mô tả hình (mẫu bên dưới), không mô tả lại hình bằng lời quá dài trong đề. QUY TRÌNH VẼ ĐÚNG: (1) KHÔNG tự tính lượng giác: điểm có góc hoặc độ dài cho trước thì khai báo bằng cách dựng, ví dụ {"from":"A","angle":60,"dist":4} (cách A một đoạn 4, tia hợp với Ox góc 60° ngược chiều kim đồng hồ), {"along":["A","B"],"dist":3}, {"mid":["A","B"]}, {"on":["A","B"],"t":0.5}, {"foot":"A","line":["B","C"]} (chân đường vuông góc); (2) chọn đơn vị tọa độ bằng đơn vị trong đề (đề ghi 10 m thì hai điểm cách nhau 10); hai đường song song thì cùng hướng angle; hình thang cân đáy lớn 10, đáy nhỏ 6, cao 5 thì A(-3,5), B(3,5), D(-5,0), C(5,0); (3) vẽ đủ các nét đề nhắc tới (đường cao, đường chéo, tia, đường phụ); điểm phụ dùng để dựng nhưng đề không nêu tên thì thêm vào "hide_labels" (không chấm, không ghi nhãn); đường thẳng/tia gọi bằng chữ thường (a, b, x, y) thì ghi nhãn bằng "texts", không đặt trùng với nhãn điểm; (4) ghi số đo bằng "labels" như {"seg":["A","B"],"text":"6 m"} và "angles" với "label":"60°" (hình sẽ bị kiểm tra: số ghi phải khớp tọa độ). Nếu không chắc đúng thì chọn hình đơn giản hơn nhưng chính xác.
-  + Bài toán thực tế (đo chiều cao, khoảng cách, thang dựa tường, bóng nắng, bể nước, hộp quà, sân vườn, tiền lãi...): thêm "figure" dạng {"scene":"mô tả cảnh bằng tiếng Việt"} để vẽ tranh hoạt hình minh họa tình huống. Mô tả cảnh nêu rõ các vật thể và vị trí (ví dụ "Một cái thang dựa vào bức tường nhà, chân thang đặt trên sân phẳng, bên cạnh có cây"), tuyệt đối KHÔNG đưa số liệu, chữ hay ký hiệu vào mô tả. Mỗi câu chỉ một trong hai loại hình; câu thực tế nào cần cả sơ đồ hình học thì dùng hình hình học.
+  + Bài toán thực tế (đo chiều cao, khoảng cách, thang dựa tường, bóng nắng, bể nước, hộp quà, sân vườn, mảnh đất, tiền lãi, giảm giá...): thêm trường "scene" là mô tả cảnh bằng tiếng Việt để vẽ tranh hoạt hình minh họa tình huống. Mô tả nêu rõ nhân vật, vật thể và vị trí (ví dụ "Hai bạn học sinh đứng hai bên bờ một hồ nước, có hai cọc tiêu cắm ở hai bờ"), tuyệt đối KHÔNG đưa số liệu, chữ hay ký hiệu vào mô tả. Câu thực tế cần thêm sơ đồ hình học (tam giác, tứ giác, độ dài...) thì ghi thêm "figure" hình học; hai trường độc lập, tranh đứng trước sơ đồ. Câu thuần túy tính toán không có bối cảnh vật thể thì không cần "scene".
 ${FIGURE_HELP}
 - Không lặp ý giữa các câu${avoid.length ? ', và không trùng với các câu đã có sau đây:\n' + avoid.map((s) => `  + ${s.slice(0, 140)}`).join('\n') : '.'}
-- Trả về JSON đúng dạng {"questions":[{"type","level","stem","options","answer","statements","solution","figure"}]}. "level" là một trong "biet", "hieu", "vd". Trường không dùng thì để mảng rỗng hoặc chuỗi rỗng.`;
+- Trả về JSON đúng dạng {"questions":[{"type","level","stem","options","answer","statements","solution","figure","scene"}]}. "level" là một trong "biet", "hieu", "vd". Trường không dùng thì để mảng rỗng hoặc chuỗi rỗng.`;
 }
 
 function missingFigurePrompt(q: Question): string {
@@ -110,7 +110,7 @@ Trả về JSON {"figure": "<chuỗi JSON mô tả hình>"}.`;
 const FIGURE_HELP = `MẪU "figure" (chuỗi JSON, mọi trường tùy chọn; điểm có thể là [x,y] hoặc cách dựng như trên):
   {"points":{"A":[0,3],"B":[-2,0],"C":[4,0],"H":[0,0]},"polygons":[["A","B","C"]],"segments":[["A","H","dashed"]],"labels":[{"seg":["B","C"],"text":"6 cm"}],"circles":[{"center":"O","radius":2}],"right_angles":[["A","H","B"]],"angles":[{"points":["B","A","C"],"label":"60°"}],"ticks":[["A","B"],["A","C"]],"texts":[{"at":[1,1],"text":"a"}],"hide_labels":["H"]}
   - "points": tên điểm → [x,y]; "polygons": danh sách đa giác theo tên đỉnh; "segments": [điểm1, điểm2] hoặc thêm "dashed" cho nét đứt; "circles": tâm + "radius" hoặc "through" (đi qua điểm); "right_angles": [điểm1, đỉnh góc vuông, điểm2]; "angles": cung góc với nhãn; "ticks": gạch đánh dấu hai đoạn bằng nhau.
-  - Biểu đồ thống kê (câu có "biểu đồ", "bảng số liệu" thì PHẢI kèm hình): {"chart":{"type":"pie","title":"Thể loại sách yêu thích","data":[["Truyện tranh",40],["Văn học",25]],"unit":"%"}} (type "pie" quạt tròn hoặc "bar" cột; unit "%" khi giá trị là phần trăm). Dữ liệu trên biểu đồ phải đúng với số liệu trong đề; đề đã cho hết số liệu bằng chữ thì vẫn vẽ biểu đồ để học sinh đọc.
+  - Biểu đồ thống kê (câu có "biểu đồ", "bảng số liệu" thì PHẢI kèm hình): {"chart":{"type":"pie","title":"Thể loại sách yêu thích","data":[["Truyện tranh",40],["Văn học",25]],"unit":"%"}} (type "pie" quạt tròn hoặc "bar" cột; unit "%" khi giá trị là phần trăm). Biểu đồ cột kép / nhiều dãy: {"chart":{"type":"bar","title":"...","unit":"học sinh","categories":["8A","8B","8C"],"series":[{"name":"Toán","values":[12,15,10]},{"name":"Ngữ văn","values":[10,8,14]}]}} (tên cột ngắn gọn, mỗi dãy có đủ số giá trị như số categories). Dữ liệu trên biểu đồ phải đúng với số liệu trong đề; đề đã cho hết số liệu bằng chữ thì vẫn vẽ biểu đồ để học sinh đọc.
   - Đồ thị hàm số: {"graph":{"expr":"x^2-2*x","x":[-2,4],"y":[-2,8],"points":[[1,-1,"I"]]}} (dùng x, ^, sin, cos, sqrt, abs, ln).
   - Giá trị số trong JSON viết dạng số thập phân có dấu chấm.`;
 
@@ -133,6 +133,7 @@ const SCHEMA = {
           },
           solution: { type: 'STRING' },
           figure: { type: 'STRING' },
+          scene: { type: 'STRING' },
         },
         required: ['type', 'level', 'stem', 'solution'],
       },
@@ -246,6 +247,8 @@ export function normalizeQuestion(raw: unknown, rowId: string, points: Record<QT
     if (opt.length >= 3) q.stem = lines.filter((x) => !opt.includes(x)).join('\n').trim();
     if (!q.stem) return null;
   }
+  const sc = typeof r.scene === 'string' ? r.scene.trim() : '';
+  if (sc) q.scene = { spec: JSON.stringify({ scene: sc }, null, 2), widthCm: SCENE_WIDTH_CM };
   const fig = str(r.figure);
   if (fig) {
     try {

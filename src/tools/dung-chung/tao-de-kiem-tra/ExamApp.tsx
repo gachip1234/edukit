@@ -27,7 +27,7 @@ import {
   type QType,
 } from './model';
 import { BUILTIN_TEMPLATES, loadCustomTemplates, normalizeTemplate, saveCustomTemplates } from './templates';
-import { TEMPLATE_CSV, extractMeta, parseDocxTables, parseGrid, readCsv, readDocx, readXlsxGrids } from './parseMatrix';
+import { TEMPLATE_CSV, allocateEssayPoints, extractMeta, parseDocxTables, parseGrid, readCsv, readDocx, readXlsxGrids } from './parseMatrix';
 import { buildBlocks, hasMath } from './examDoc';
 import { useMathEngine } from './useMath';
 import { Preview } from './Preview';
@@ -130,6 +130,7 @@ export const ExamApp: React.FC = () => {
       } else {
         throw new Error('Chỉ nhận tệp .xlsx, .csv hoặc .docx.');
       }
+      allocateEssayPoints(result, doc.config);
       setNotes(result.notes);
       if (result.rows.length === 0) {
         notify('Chưa đọc được ma trận. Xem ghi chú bên dưới hoặc dùng tệp CSV mẫu.', true);
