@@ -38,12 +38,16 @@ function typeOf(h: string): QType | null {
  * Một câu có thể chia ý a, b, c (TL1a, TL1b) hoặc nằm ở nhiều mức (1a Biết, 1b Hiểu) nhưng vẫn là MỘT câu,
  * nên trả về số thứ tự câu chứ không đếm từng mã.
  */
-const CODE_RE = /\b(tln|tn|tl|ds|dung sai)\s*(\d+)\s*[a-z]?\b/g;
+const CODE_RE = /\b(tln|tn|tl|ds|dung sai)\s*(\d+\s*[a-z]?(?:\s*(?:,|;|&|\bva\b)\s*\d+\s*[a-z]?)*)(?![a-z0-9])/g;
 function codesOf(cell: string): { type: QType; num: number }[] {
   const out: { type: QType; num: number }[] = [];
   for (const m of fold(cell).matchAll(CODE_RE)) {
     const type: QType = m[1] === 'tn' ? 'tn' : m[1] === 'tl' ? 'tl' : m[1] === 'tln' ? 'tln' : 'ds';
-    if (!out.some((o) => o.type === type && o.num === Number(m[2]))) out.push({ type, num: Number(m[2]) });
+    // "TN 3, 4" hay "TL 1b, 4a": các số sau dấu phẩy cùng loại với mã đứng trước
+    for (const n of m[2].matchAll(/\d+/g)) {
+      const num = Number(n[0]);
+      if (!out.some((o) => o.type === type && o.num === num)) out.push({ type, num });
+    }
   }
   return out;
 }
@@ -163,6 +167,7 @@ export function parseGrid(input: Grid): ParseResult {
   const rows: MatrixRow[] = [];
   /** Các lần xuất hiện của mã câu: mỗi câu (loại + số thứ tự) chỉ tính một lần trong toàn ma trận */
   const occ = new Map<string, { row: number; type: QType; level: Level }>();
+  const items = new Set<string>();
   const LV: Record<Level, number> = { biet: 0, hieu: 1, vd: 2 };
   let topic = '';
   let unit = '';
@@ -186,6 +191,7 @@ export function parseGrid(input: Grid): ParseResult {
       if (codes.length) {
         fromCodes = true;
         coded = true;
+        for (const m of fold(r[col]).matchAll(CODE_RE)) for (const n of m[2].matchAll(/\d+\s*[a-z]?/g)) items.add(`${m[1]}${n[0].replace(/\s+/g, '')}`);
         for (const c of codes) {
           const k = `${c.type}${c.num}`;
           const prev = occ.get(k);
@@ -213,7 +219,8 @@ export function parseGrid(input: Grid): ParseResult {
     rows[row].cells[key] = (rows[row].cells[key] ?? 0) + 1;
   }
 
-  if (fromCodes) notes.push('Số câu được đếm theo mã câu (TN1, TL2a…); các ý a, b của cùng một câu chỉ tính là một câu.');
+  if (fromCodes && items.size > occ.size) notes.push(`Ma trận ghi ${items.size} ý (TL 1a, 1b…); các ý của cùng một bài được gộp thành ${occ.size} câu theo số thứ tự câu.`);
+  if (fromCodes && items.size <= occ.size) notes.push('Số câu được đếm theo mã câu (TN1, TL2a…); các ý a, b của cùng một câu chỉ tính là một câu.');
   if (guessedDefault) notes.push('Có ô không ghi loại câu, tạm tính là trắc nghiệm nhiều lựa chọn. Sửa lại trên bảng nếu khác.');
   if (grid.slice(0, firstData).some((r) => r.some((c) => /\bvan dung cao\b/.test(fold(c))))) notes.push('Mức "Vận dụng cao" được gộp vào "Vận dụng".');
   notes.unshift(

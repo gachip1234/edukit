@@ -223,6 +223,18 @@ function geometry(spec: Record<string, unknown>): SvgImage {
       out.push(`<text x="${f(b[0] + mm[0] * (r + 22))}" y="${f(b[1] + mm[1] * (r + 22))}" font-size="${FS - 6}" text-anchor="middle" dominant-baseline="central" font-family="${FONT}" fill="${INK}">${esc(String(a.label))}</text>`);
     }
   }
+  // Số đo trên đoạn thẳng: {"labels":[{"seg":["A","B"],"text":"5 m"}]}, đặt ở trung điểm, lệch ra phía ngoài hình
+  for (const lb of list('labels')) {
+    const l = lb as { seg?: unknown[]; text?: unknown };
+    if (!Array.isArray(l.seg) || l.seg.length !== 2) throw new SpecError("Mỗi mục trong 'labels' cần 'seg' (hai điểm) và 'text'");
+    const a = T(get(l.seg[0]));
+    const b = T(get(l.seg[1]));
+    const m: V = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const d = unit(sub(b, a));
+    let nv: V = [-d[1], d[0]];
+    if (nv[0] * (m[0] - cen[0]) + nv[1] * (m[1] - cen[1]) < 0) nv = [-nv[0], -nv[1]];
+    out.push(`<text x="${f(m[0] + nv[0] * 24)}" y="${f(m[1] + nv[1] * 24)}" font-size="${FS - 5}" text-anchor="middle" dominant-baseline="central" font-family="${FONT}" fill="${INK}">${esc(String(l.text ?? ''))}</text>`);
+  }
   for (const pair of list('ticks')) {
     const [a, b] = (pair as unknown[]).map((n) => T(get(n)));
     const m: V = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -235,8 +247,8 @@ function geometry(spec: Record<string, unknown>): SvgImage {
   const hide = new Set(list('hide_labels').map(String));
   for (const [name, p] of P) {
     const [x, y] = T(p);
+    if (hide.has(name)) continue; // điểm ẩn nhãn chỉ là điểm dựng hình, không chấm
     out.push(`<circle cx="${f(x)}" cy="${f(y)}" r="3.8" fill="${INK}"/>`);
-    if (hide.has(name)) continue;
     let dir: V = [0, 0];
     for (const n of nb.get(name) ?? []) {
       const q = T(get(n));
