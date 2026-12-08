@@ -36,12 +36,12 @@ export function parseDoc(text: string): Doc {
   const col = (v: unknown) => (typeof v === 'string' && COLOR.test(v) ? v : undefined);
   d.segs = arr(r.segs, 300).flatMap((s) => (isRec(s) && ok(s.a) && ok(s.b) ? [{ id: str(s.id, 40, Math.random().toString(36).slice(2)), a: s.a as string, b: s.b as string, dashed: s.dashed === true, color: col(s.color), label: str(s.label, 40), side: s.side === -1 ? (-1 as const) : (1 as const), t: typeof s.t === 'number' ? num(s.t, 0, 1, 0.5) : undefined }] : []));
   const tri = (s: unknown) => isRec(s) && ok(s.a) && ok(s.v) && ok(s.b);
-  d.rights = arr(r.rights, 100).flatMap((s) => (tri(s) ? [{ id: str((s as { id: unknown }).id, 40, Math.random().toString(36).slice(2)), a: (s as { a: string }).a, v: (s as { v: string }).v, b: (s as { b: string }).b }] : []));
-  d.angles = arr(r.angles, 100).flatMap((s) => (tri(s) ? [{ id: str((s as { id: unknown }).id, 40, Math.random().toString(36).slice(2)), a: (s as { a: string }).a, v: (s as { v: string }).v, b: (s as { b: string }).b, label: str((s as { label: unknown }).label, 20) }] : []));
+  d.rights = arr(r.rights, 100).flatMap((s) => (tri(s) ? [{ id: str((s as { id: unknown }).id, 40, Math.random().toString(36).slice(2)), a: (s as { a: string }).a, v: (s as { v: string }).v, b: (s as { b: string }).b, color: col((s as { color: unknown }).color) }] : []));
+  d.angles = arr(r.angles, 100).flatMap((s) => (tri(s) ? [{ id: str((s as { id: unknown }).id, 40, Math.random().toString(36).slice(2)), a: (s as { a: string }).a, v: (s as { v: string }).v, b: (s as { b: string }).b, label: str((s as { label: unknown }).label, 20), color: col((s as { color: unknown }).color) }] : []));
   d.texts = arr(r.texts, 100).flatMap((t) => (isRec(t) ? [{ id: str(t.id, 40, Math.random().toString(36).slice(2)), x: num(t.x, -2000, 6000, 0), y: num(t.y, -2000, 6000, 0), text: str(t.text, 80), color: col(t.color) }] : []));
   d.fills = arr(r.fills, 50).flatMap((f) => (isRec(f) && Array.isArray(f.pts) && f.pts.length >= 3 && f.pts.every(ok) ? [{ id: str(f.id, 40, Math.random().toString(36).slice(2)), pts: f.pts.slice(0, 12) as string[], color: col(f.color) ?? '#1d4ed8' }] : []));
   d.circles = arr(r.circles, 50).flatMap((c) => (isRec(c) && ok(c.c) && ok(c.p) ? [{ id: str(c.id, 40, Math.random().toString(36).slice(2)), c: c.c as string, p: c.p as string, k: typeof c.k === 'number' ? num(c.k, 0.05, 20, 1) : undefined, half: c.half === 'top' || c.half === 'bottom' ? c.half : undefined, dashed: c.dashed === true, color: col(c.color) }] : []));
-  if (isRec(r.style)) d.style = { ...defaultStyle(), lineWidth: num(r.style.lineWidth, 1, 20, 5), labelSize: num(r.style.labelSize, 12, 120, 38), showDots: r.style.showDots !== false };
+  if (isRec(r.style)) d.style = { ...defaultStyle(), lineWidth: num(r.style.lineWidth, 1, 20, 5), labelSize: num(r.style.labelSize, 12, 120, 38), showDots: r.style.showDots !== false, ink: col(r.style.ink) ?? defaultStyle().ink, neon: r.style.neon === true, dim: num(r.style.dim, 0, 0.85, 0) };
   // Mô hình tham số: kiểm tra giá trị rồi dựng lại phần hình của mô hình từ các thanh trượt
   if (isRec(r.model) && typeof r.model.id === 'string' && MODEL_MAP[r.model.id]) {
     const def = MODEL_MAP[r.model.id];
@@ -51,6 +51,8 @@ export function parseDoc(text: string): Doc {
     for (const p of def.params) st.values[p.id] = num(rv[p.id], p.min, p.max, p.def);
     for (const c of def.choices) st.values[c.id] = c.options.some((o) => o.v === rv[c.id]) ? (rv[c.id] as number) : c.def;
     for (const l of def.labels) st.labels[l.id] = str(rl[l.id], 40, l.def);
+    const rc = isRec(r.model.colors) ? r.model.colors : {};
+    st.colors = Object.fromEntries(Object.entries(rc).slice(0, 200).flatMap(([k, v]) => (k.startsWith('m_') && k.length <= 60 && col(v) ? [[k, v as string]] : [])));
     return withModel(d, st);
   }
   return d;
