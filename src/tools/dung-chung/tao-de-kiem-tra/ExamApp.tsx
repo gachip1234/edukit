@@ -5,6 +5,7 @@ import { subjectHref } from '../../../app/router';
 import { downloadBlob } from '../../toan/hinh-khong-gian/exportImage';
 import {
   LEVELS,
+  cellCount,
   QTYPES,
   applyPointsConfig,
   cellKey,
@@ -175,20 +176,24 @@ export const ExamApp: React.FC = () => {
         const v = Math.max(0, Math.min(50, Math.round(n) || 0));
         if (v > 0) cells[cellKey(type, level)] = v;
         else delete cells[cellKey(type, level)];
-        return { ...r, cells };
+        // đổi số câu thì điểm ghi trong ma trận của ô này không còn đúng, quay về điểm mỗi câu
+        const cellPoints = r.cellPoints ? { ...r.cellPoints } : undefined;
+        if (cellPoints) delete cellPoints[cellKey(type, level)];
+        return { ...r, cells, cellPoints };
       }),
     }));
   const setRow = (rowId: string, patch: Partial<{ topic: string; unit: string; spec: string }>) => setDoc((d) => ({ ...d, rows: d.rows.map((r) => (r.id === rowId ? { ...r, ...patch } : r)) }));
   const setPoints = (type: QType, v: number) =>
     setDoc((d) => {
       const config = { ...d.config, points: { ...d.config.points, [type]: Math.max(0, Math.min(20, v)) } };
-      return { ...d, config, questions: applyPointsConfig(d.questions, config) };
+      return { ...d, config, questions: applyPointsConfig(d.questions, config, d.rows) };
     });
   const planned = plannedPoints(doc.rows, doc.config);
   /** Chia lại điểm tự luận để tổng đúng bằng tổng điểm của đề */
   const balanceEssay = () => {
-    const nTl = matrixTypeCount(doc.rows, 'tl');
-    if (!nTl) return notify('Ma trận không có câu tự luận để chia điểm.', true);
+    // chỉ chia cho các ô chưa có điểm ghi sẵn trong ma trận
+    const nTl = doc.rows.reduce((a, r) => a + LEVELS.reduce((b, l) => b + (r.cellPoints?.[cellKey('tl', l.id)] === undefined ? cellCount(r, 'tl', l.id) : 0), 0), 0);
+    if (!nTl) return notify('Điểm tự luận đã lấy theo ma trận hoặc ma trận không có câu tự luận.', true);
     const others = planned - nTl * doc.config.points.tl;
     const each = roundPoints((doc.config.totalPoints - others) / nTl);
     if (each <= 0) return notify('Điểm các phần trắc nghiệm đã vượt tổng điểm, hãy giảm điểm mỗi câu.', true);

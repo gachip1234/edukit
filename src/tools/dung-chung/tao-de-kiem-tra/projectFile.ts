@@ -57,7 +57,17 @@ export function parseExam(raw: string): ExamDoc {
         }
       }
     }
-    return { id: text(r.id, 40) || newId('r'), topic: text(r.topic, 300), unit: text(r.unit, 300), spec: text(r.spec, 2000), cells };
+    let cellPoints: Record<string, number> | undefined;
+    if (isRecord(r.cellPoints)) {
+      for (const t of QTYPES) {
+        for (const l of LEVELS) {
+          const key = `${t.id}:${l.id}`;
+          const v = r.cellPoints[key];
+          if (cells[key] && typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) (cellPoints ??= {})[key] = Math.round(v * 100) / 100;
+        }
+      }
+    }
+    return { id: text(r.id, 40) || newId('r'), topic: text(r.topic, 300), unit: text(r.unit, 300), spec: text(r.spec, 2000), cells, ...(cellPoints ? { cellPoints } : {}) };
   });
   const rowIds = new Set(rows.map((r) => r.id));
 

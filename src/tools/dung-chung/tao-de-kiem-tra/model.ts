@@ -29,6 +29,8 @@ export interface MatrixRow {
   spec: string;
   /** Số câu theo từng ô (loại:mức) */
   cells: Record<string, number>;
+  /** Tổng điểm của từng ô (loại:mức) khi ma trận ghi điểm riêng, vd bài tự luận 2,5 điểm; không có thì lấy số câu × điểm mỗi câu */
+  cellPoints?: Record<string, number>;
 }
 
 export interface ExamMeta {
@@ -174,9 +176,20 @@ export const matrixTypeCount = (rows: MatrixRow[], type: QType) => rows.reduce((
 export const matrixLevelCount = (rows: MatrixRow[], level: Level) =>
   rows.reduce((s, r) => s + QTYPES.reduce((a, t) => a + cellCount(r, t.id, level), 0), 0);
 
-/** Điểm theo ma trận (số câu × điểm mỗi câu) */
-export const plannedPoints = (rows: MatrixRow[], config: ExamConfig) =>
-  QTYPES.reduce((s, t) => s + matrixTypeCount(rows, t.id) * config.points[t.id], 0);
+/** Điểm của một ô ma trận: điểm ghi trong ma trận nếu có, không thì số câu × điểm mỗi câu */
+export const cellPointsOf = (row: MatrixRow, type: QType, level: Level, config: ExamConfig) =>
+  row.cellPoints?.[cellKey(type, level)] ?? cellCount(row, type, level) * config.points[type];
+/** Điểm một câu của ô ma trận (chia đều cho số câu trong ô) */
+export const perQuestionPoints = (row: MatrixRow, type: QType, level: Level, config: ExamConfig) => {
+  const n = cellCount(row, type, level);
+  const total = row.cellPoints?.[cellKey(type, level)];
+  return total !== undefined && n > 0 ? roundPoints(total / n) : config.points[type];
+};
+export const typePoints = (rows: MatrixRow[], type: QType, config: ExamConfig) =>
+  rows.reduce((s, r) => s + LEVELS.reduce((a, l) => a + cellPointsOf(r, type, l.id, config), 0), 0);
+
+/** Điểm theo ma trận */
+export const plannedPoints = (rows: MatrixRow[], config: ExamConfig) => QTYPES.reduce((s, t) => s + typePoints(rows, t.id, config), 0);
 
 export const roundPoints = (n: number) => Math.round(n * 100) / 100;
 export const formatPoints = (n: number) => String(roundPoints(n)).replace('.', ',');
@@ -226,8 +239,11 @@ export function orderedQuestions(doc: ExamDoc): Question[] {
 export const totalQuestionPoints = (questions: Question[]) => questions.reduce((s, q) => s + q.points, 0);
 
 /** Đồng bộ điểm của câu với cấu hình khi đổi điểm mỗi loại */
-export const applyPointsConfig = (questions: Question[], config: ExamConfig): Question[] =>
-  questions.map((q) => ({ ...q, points: config.points[q.type] }));
+export const applyPointsConfig = (questions: Question[], config: ExamConfig, rows: MatrixRow[] = []): Question[] =>
+  questions.map((q) => {
+    const row = rows.find((r) => r.id === q.rowId);
+    return { ...q, points: row ? perQuestionPoints(row, q.type, q.level, config) : config.points[q.type] };
+  });
 
 export function questionComplete(q: Question): boolean {
   if (!q.stem.trim()) return false;
