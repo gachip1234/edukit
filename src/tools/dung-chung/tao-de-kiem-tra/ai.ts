@@ -1,5 +1,6 @@
 /** Sinh câu hỏi bằng Gemini theo từng hàng của ma trận. Khóa API dùng chung với công cụ Hình phẳng. */
-import { DEFAULT_FIGURE_WIDTH_CM } from './figure';
+import { DEFAULT_FIGURE_WIDTH_CM, SCENE_WIDTH_CM } from './figure';
+import { API_KEY_STORAGE, readApiKey, saveApiKey } from './apiKey';
 import { VALID_TEXT_MODELS, extractCleanJson, getCachedModel, sanitizeModelName, setCachedModel } from '../../../utils/geminiAiService';
 import {
   LEVELS,
@@ -14,21 +15,7 @@ import {
   type Question,
 } from './model';
 
-export const API_KEY_STORAGE = 'edukit_gemini_api_key';
-export const readApiKey = () => {
-  try {
-    return localStorage.getItem(API_KEY_STORAGE) || '';
-  } catch {
-    return '';
-  }
-};
-export const saveApiKey = (key: string) => {
-  try {
-    localStorage.setItem(API_KEY_STORAGE, key.trim());
-  } catch {
-    /* bỏ qua */
-  }
-};
+export { API_KEY_STORAGE, readApiKey, saveApiKey };
 
 export interface Want {
   type: QType;
@@ -79,8 +66,16 @@ ${types.map((t) => `- ${FORMAT_HELP[t]}`).join('\n')}
 QUY TẮC
 - Câu hỏi phải bám sát đặc tả, đúng kiến thức và đúng mức độ, rõ ràng, một cách hiểu duy nhất, văn phong phù hợp học sinh lớp ${meta.grade}.
 - Mọi trường hợp đều ghi "solution": lời giải hoặc giải thích ngắn gọn cho giáo viên.
-- Mọi công thức, ký hiệu toán học, vật lí, hóa học viết bằng LaTeX đặt trong dấu $...$, ví dụ $x^2$, $\\frac{a}{b}$, $\\sqrt{x+1}$, $x\\le 2$, $\\pi$, $60^\\circ$, $\\overrightarrow{AB}$, $\\widehat{ABC}$, $\\triangle ABC$, $\\Delta ABC \\sim \\Delta DEF$, $\\mathrm{H_2SO_4}$, $v=5\\ \\text{m/s}$. Công thức dài hoặc quan trọng đứng riêng một dòng dùng $$...$$. Số thập phân trong công thức viết $2{,}5$. Chữ thường (không phải công thức) để ngoài dấu $. Trong chuỗi JSON nhớ nhân đôi dấu gạch chéo ngược (\\\\frac).
-- Nếu câu hỏi cần hình hình học hoặc đồ thị hàm số để làm được, thêm trường "figure" là CHUỖI JSON mô tả hình (xem mẫu bên dưới) và trong đề không mô tả lại hình bằng lời quá dài. Câu không cần hình thì để "figure" là chuỗi rỗng. Chỉ khai báo điểm có tọa độ đúng với số liệu trong đề (ví dụ tam giác vuông cân thì tọa độ phải thể hiện đúng), không vẽ số đo trên hình trừ khi dùng "angles" hoặc "texts".
+- Mọi công thức, ký hiệu toán học, vật lí, hóa học viết bằng LaTeX đặt trong dấu $...$ (công thức dài hoặc quan trọng đứng riêng một dòng thì dùng $$...$$). Chữ thường không phải công thức để ngoài dấu $. Viết theo chuẩn sách giáo khoa Việt Nam:
+  + Phân số dùng \\dfrac{a}{b}; căn \\sqrt{x}, \\sqrt[3]{x}; lũy thừa x^{2}, chỉ số dưới x_{1}; số thập phân dùng dấu phẩy trong ngoặc nhọn: 2{,}5 (không viết 2.5 hay 2,5 trong công thức).
+  + Quan hệ: \\leqslant, \\geqslant, \\neq, \\approx, \\in, \\notin, \\subset, \\cup, \\cap, \\Rightarrow, \\Leftrightarrow; tập số \\mathbb{R}, \\mathbb{N}, \\mathbb{Z}, \\mathbb{Q}; phép nhân \\cdot hoặc \\times, phép chia \\colon hoặc :.
+  + Hình học: tam giác $\\triangle ABC$; góc $\\widehat{ABC}$ (hoặc $\\widehat{A}$); số đo độ 60^\\circ; vectơ $\\overrightarrow{AB}$; vuông góc \\perp, song song \\parallel; đồng dạng \\backsim, bằng nhau \\equiv chỉ khi cần; đoạn thẳng AB, độ dài $AB = 5\\ \\text{cm}$; cung $\\overset{\\frown}{AB}$.
+  + Đơn vị và chữ trong công thức bọc bằng \\text{...}, có khoảng cách trước đơn vị: $v = 5\\ \\text{m/s}$, $S = 12\\ \\text{cm}^{2}$, $20\\%$ viết 20\\%. Hóa học: \\mathrm{H_2SO_4}, \\mathrm{Fe^{3+}}.
+  + Hệ phương trình dùng \\begin{cases} ... \\end{cases}, ngoặc co giãn dùng \\left( ... \\right), hàm số dùng \\sin, \\cos, \\tan, \\log, \\ln. Không dùng \\( \\), \\[ \\], không chèn ký tự Unicode như ≤ ≥ √ ² trong công thức, không để dấu $ lẻ.
+  + Mỗi biểu thức đặt trọn trong một cặp $...$ (đừng cắt nhỏ "x" và "= 3" thành hai công thức). Trong chuỗi JSON nhớ nhân đôi dấu gạch chéo ngược (\\\\dfrac).
+- Hình trong đề: có hai loại, chỉ thêm khi thật sự cần, câu không cần hình thì để "figure" là chuỗi rỗng.
+  + Hình hình học hoặc đồ thị hàm số cần để làm được bài: "figure" là CHUỖI JSON mô tả hình (mẫu bên dưới), không mô tả lại hình bằng lời quá dài trong đề. Chỉ khai báo điểm có tọa độ đúng với số liệu trong đề (ví dụ tam giác vuông cân thì tọa độ phải thể hiện đúng), không vẽ số đo trên hình trừ khi dùng "angles" hoặc "texts".
+  + Bài toán thực tế (đo chiều cao, khoảng cách, thang dựa tường, bóng nắng, bể nước, hộp quà, sân vườn, tiền lãi...): thêm "figure" dạng {"scene":"mô tả cảnh bằng tiếng Việt"} để vẽ tranh hoạt hình minh họa tình huống. Mô tả cảnh nêu rõ các vật thể và vị trí (ví dụ "Một cái thang dựa vào bức tường nhà, chân thang đặt trên sân phẳng, bên cạnh có cây"), tuyệt đối KHÔNG đưa số liệu, chữ hay ký hiệu vào mô tả. Mỗi câu chỉ một trong hai loại hình; câu thực tế nào cần cả sơ đồ hình học thì dùng hình hình học.
 ${FIGURE_HELP}
 - Không lặp ý giữa các câu${avoid.length ? ', và không trùng với các câu đã có sau đây:\n' + avoid.map((s) => `  + ${s.slice(0, 140)}`).join('\n') : '.'}
 - Trả về JSON đúng dạng {"questions":[{"type","level","stem","options","answer","statements","solution","figure"}]}. "level" là một trong "biet", "hieu", "vd". Trường không dùng thì để mảng rỗng hoặc chuỗi rỗng.`;
@@ -228,7 +223,7 @@ export function normalizeQuestion(raw: unknown, rowId: string, points: Record<QT
   if (fig) {
     try {
       const v = JSON.parse(fig);
-      if (typeof v === 'object' && v !== null && !Array.isArray(v)) q.figure = { spec: JSON.stringify(v, null, 2), widthCm: DEFAULT_FIGURE_WIDTH_CM };
+      if (typeof v === 'object' && v !== null && !Array.isArray(v)) q.figure = { spec: JSON.stringify(v, null, 2), widthCm: typeof v.scene === 'string' ? SCENE_WIDTH_CM : DEFAULT_FIGURE_WIDTH_CM };
     } catch {
       /* bỏ hình nếu AI trả JSON hỏng; câu hỏi vẫn dùng được */
     }

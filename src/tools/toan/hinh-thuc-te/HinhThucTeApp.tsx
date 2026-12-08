@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useReducer, useRef, useState } from 'rea
 import { Copy, Download, FolderOpen, House, ImagePlus, Redo2, Save, Sparkles, Undo2 } from 'lucide-react';
 import { subjectHref, toolHref } from '../../../app/router';
 import { toolsOf, type ToolId } from '../../registry';
-import { readApiKey, saveApiKey } from '../../dung-chung/tao-de-kiem-tra/ai';
+import { readApiKey, saveApiKey } from '../../dung-chung/tao-de-kiem-tra/apiKey';
 import { downloadBlob } from '../hinh-khong-gian/exportImage';
 import { copyPng, downloadPng, bgHref } from './exportImage';
 import { ImageAiError, generateScene, loadImageFile } from './imageAi';

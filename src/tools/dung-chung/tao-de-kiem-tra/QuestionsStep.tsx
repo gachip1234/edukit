@@ -6,7 +6,7 @@ import { useMathEngine } from './useMath';
 import type { MathEngine } from './math';
 import { AiError, generateForRow, readApiKey, regenerateQuestion, saveApiKey } from './ai';
 import { LEVELS, QTYPES, emptyQuestion, levelLabel, needs, questionComplete, typeLabel, type ExamDoc, type Level, type QType, type Question } from './model';
-import { DEFAULT_FIGURE_WIDTH_CM, FIGURE_EXAMPLE, drawFigure, drawMissing } from './figure';
+import { DEFAULT_FIGURE_WIDTH_CM, FIGURE_EXAMPLE, SCENE_EXAMPLE, SCENE_WIDTH_CM, drawFigure, drawMissing, isScene } from './figure';
 import { areaCls, btnCls, cardCls, inputCls, primaryCls } from './ui';
 
 interface Props {
@@ -23,9 +23,14 @@ const FigureEditor: React.FC<{ q: Question; onChange: (q: Question) => void }> =
   const fig = q.figure;
   if (!fig) {
     return (
-      <button type="button" onClick={() => onChange({ ...q, figure: { spec: FIGURE_EXAMPLE, widthCm: DEFAULT_FIGURE_WIDTH_CM } })} className={`${btnCls} self-start`}>
-        <ImagePlus className="w-4 h-4" /> Thêm hình vẽ
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => onChange({ ...q, figure: { spec: FIGURE_EXAMPLE, widthCm: DEFAULT_FIGURE_WIDTH_CM } })} className={btnCls}>
+          <ImagePlus className="w-4 h-4" /> Thêm hình hình học / đồ thị
+        </button>
+        <button type="button" onClick={() => onChange({ ...q, figure: { spec: SCENE_EXAMPLE, widthCm: SCENE_WIDTH_CM } })} className={btnCls}>
+          <ImagePlus className="w-4 h-4" /> Thêm tranh tình huống thực tế (AI)
+        </button>
+      </div>
     );
   }
   const draw = async () => {
@@ -41,7 +46,7 @@ const FigureEditor: React.FC<{ q: Question; onChange: (q: Question) => void }> =
   };
   return (
     <fieldset className="flex flex-col gap-2 border border-slate-200 rounded-lg p-2.5">
-      <legend className="text-xs font-semibold text-slate-600 px-1">Hình vẽ (nét đen nền trắng, vẽ bằng máy chủ EduKit)</legend>
+      <legend className="text-xs font-semibold text-slate-600 px-1">{isScene(fig.spec) ? 'Tranh minh họa tình huống thực tế (Gemini vẽ, cần khóa API)' : 'Hình vẽ (nét đen nền trắng, dựng ngay trên trình duyệt)'}</legend>
       <textarea
         value={fig.spec}
         onChange={(e) => onChange({ ...q, figure: { ...fig, spec: e.target.value, png: undefined } })}
@@ -52,7 +57,7 @@ const FigureEditor: React.FC<{ q: Question; onChange: (q: Question) => void }> =
       />
       <div className="flex flex-wrap items-end gap-2">
         <button type="button" onClick={draw} disabled={busy} className={primaryCls}>
-          {busy ? 'Đang vẽ…' : fig.png ? 'Vẽ lại hình' : 'Vẽ hình'}
+          {busy ? 'Đang vẽ…' : fig.png ? 'Vẽ lại hình' : isScene(fig.spec) ? 'Tạo tranh' : 'Vẽ hình'}
         </button>
         <label className="text-xs font-semibold text-slate-600 w-28">
           Rộng (cm)
@@ -66,7 +71,7 @@ const FigureEditor: React.FC<{ q: Question; onChange: (q: Question) => void }> =
       {fig.png ? (
         <img src={fig.png} alt="Hình vẽ của câu hỏi" className="max-h-64 self-start border border-slate-200 bg-white rounded" />
       ) : (
-        !busy && <p className="text-xs text-amber-700">Hình chưa được vẽ, bấm "Vẽ hình" (mất vài giây). Câu chưa có ảnh sẽ xuất ra không kèm hình.</p>
+        !busy && <p className="text-xs text-amber-700">Hình chưa được vẽ, bấm "{isScene(fig.spec) ? 'Tạo tranh' : 'Vẽ hình'}". Câu chưa có ảnh sẽ xuất ra không kèm hình.</p>
       )}
     </fieldset>
   );
@@ -178,6 +183,7 @@ export const QuestionsStep: React.FC<Props> = ({ doc, setDoc, notify }) => {
     let made = 0;
     let short = 0;
     let failedFigs = 0;
+    let lastFigErr = '';
     try {
       for (const rowId of rowIds) {
         if (ctrl.signal.aborted) break;
@@ -195,11 +201,12 @@ export const QuestionsStep: React.FC<Props> = ({ doc, setDoc, notify }) => {
         if (withFig.length) {
           const drawn = await drawMissing(withFig, ctrl.signal);
           failedFigs += drawn.failed;
+          if (drawn.lastError) lastFigErr = drawn.lastError;
           const byId = new Map(drawn.questions.map((q) => [q.id, q]));
           setDoc((d) => ({ ...d, questions: d.questions.map((q) => byId.get(q.id) ?? q) }));
         }
       }
-      const figNote = failedFigs ? ` ${failedFigs} hình chưa vẽ được, mở câu đó và bấm "Vẽ hình".` : '';
+      const figNote = failedFigs ? ` ${failedFigs} hình chưa vẽ được${lastFigErr ? ` (${lastFigErr})` : ''}, mở câu đó và bấm "Vẽ hình".` : '';
       if (!ctrl.signal.aborted) notify((short > 0 ? `Đã tạo ${made} câu, còn thiếu ${short} câu. Bấm tạo lại để bổ sung.` : `Đã tạo ${made} câu. Hãy đọc lại và sửa nếu cần.`) + figNote, short > 0 || failedFigs > 0);
     } catch (e) {
       if (made) notify(`Đã tạo ${made} câu trước khi dừng.`);

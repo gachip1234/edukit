@@ -33,13 +33,17 @@ function typeOf(h: string): QType | null {
   return null;
 }
 
-/** Ô ghi mã câu như "1 (TN1)", "1 (TL1a)", "(ĐS2)", "(TLN3)": đếm số câu theo loại từ các mã đó */
-const CODE_RE = /\b(tln|tn|tl|ds|dung sai)\s*\d+[a-z]?\b/g;
-function codesOf(cell: string): Partial<Record<QType, number>> {
-  const out: Partial<Record<QType, number>> = {};
+/**
+ * Ô ghi mã câu như "1 (TN1)", "(TL1a, TL1b)", "(ĐS2)", "(TLN3)".
+ * Một câu có thể chia ý a, b, c (TL1a, TL1b) hoặc nằm ở nhiều mức (1a Biết, 1b Hiểu) nhưng vẫn là MỘT câu,
+ * nên trả về số thứ tự câu chứ không đếm từng mã.
+ */
+const CODE_RE = /\b(tln|tn|tl|ds|dung sai)\s*(\d+)\s*[a-z]?\b/g;
+function codesOf(cell: string): { type: QType; num: number }[] {
+  const out: { type: QType; num: number }[] = [];
   for (const m of fold(cell).matchAll(CODE_RE)) {
-    const t: QType = m[1] === 'tn' ? 'tn' : m[1] === 'tl' ? 'tl' : m[1] === 'tln' ? 'tln' : 'ds';
-    out[t] = (out[t] ?? 0) + 1;
+    const type: QType = m[1] === 'tn' ? 'tn' : m[1] === 'tl' ? 'tl' : m[1] === 'tln' ? 'tln' : 'ds';
+    if (!out.some((o) => o.type === type && o.num === Number(m[2]))) out.push({ type, num: Number(m[2]) });
   }
   return out;
 }
@@ -136,7 +140,6 @@ export function parseGrid(input: Grid): ParseResult {
   if (countCols.length === 0) return { rows: [], notes: ['Không có cột nào mang tiêu đề Biết / Hiểu / Vận dụng.'] };
 
   // Cột không ghi loại câu ở tiêu đề (như bảng đặc tả): lấy loại từ mã câu trong từng ô, ví dụ (TN1), (TL2a)
-  const untyped = countCols.filter((c) => !c.type);
   let guessedDefault = false;
   let fromCodes = false;
 
@@ -158,6 +161,9 @@ export function parseGrid(input: Grid): ParseResult {
   if (unitCol === topicCol) unitCol = -1;
 
   const rows: MatrixRow[] = [];
+  /** Các lần xuất hiện của mã câu: mỗi câu (loại + số thứ tự) chỉ tính một lần trong toàn ma trận */
+  const occ = new Map<string, { row: number; type: QType; level: Level }>();
+  const LV: Record<Level, number> = { biet: 0, hieu: 1, vd: 2 };
   let topic = '';
   let unit = '';
   for (let i = firstData; i < grid.length; i++) {
@@ -174,15 +180,19 @@ export function parseGrid(input: Grid): ParseResult {
     }
     if (unitCell) unit = unitCell;
     const cells: Record<string, number> = {};
+    let coded = false;
     for (const { col, type, level } of countCols) {
-      if (!type) {
-        const codes = codesOf(r[col]);
-        const entries = Object.entries(codes) as [QType, number][];
-        if (entries.length) {
-          fromCodes = true;
-          for (const [t, n] of entries) cells[cellKey(t, level)] = (cells[cellKey(t, level)] ?? 0) + n;
-          continue;
+      const codes = codesOf(r[col]);
+      if (codes.length) {
+        fromCodes = true;
+        coded = true;
+        for (const c of codes) {
+          const k = `${c.type}${c.num}`;
+          const prev = occ.get(k);
+          if (!prev) occ.set(k, { row: rows.length, type: c.type, level });
+          else if (LV[level] > LV[prev.level]) prev.level = level;
         }
+        continue;
       }
       const m = r[col].match(/\d+/);
       const n = m ? parseInt(m[0], 10) : 0;
@@ -193,11 +203,17 @@ export function parseGrid(input: Grid): ParseResult {
       }
     }
     const hasCount = Object.keys(cells).length > 0;
-    if (!hasCount && !specCell) continue;
+    if (!hasCount && !coded && !specCell) continue;
     rows.push({ id: newId('r'), topic, unit: unitCell || unit, spec: specCell, cells });
   }
 
-  if (untyped.length > 0 && fromCodes) notes.push('Loại câu hỏi được nhận từ mã câu trong ô (TN…, TL…).');
+  // Mỗi câu tính một lần, ghi vào hàng xuất hiện đầu tiên và mức cao nhất của các ý
+  for (const { row, type, level } of occ.values()) {
+    const key = cellKey(type, level);
+    rows[row].cells[key] = (rows[row].cells[key] ?? 0) + 1;
+  }
+
+  if (fromCodes) notes.push('Số câu được đếm theo mã câu (TN1, TL2a…); các ý a, b của cùng một câu chỉ tính là một câu.');
   if (guessedDefault) notes.push('Có ô không ghi loại câu, tạm tính là trắc nghiệm nhiều lựa chọn. Sửa lại trên bảng nếu khác.');
   if (grid.slice(0, firstData).some((r) => r.some((c) => /\bvan dung cao\b/.test(fold(c))))) notes.push('Mức "Vận dụng cao" được gộp vào "Vận dụng".');
   notes.unshift(

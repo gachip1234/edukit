@@ -1,24 +1,20 @@
-/** Vẽ hình cho câu hỏi bằng máy chủ Manim (Google Cloud Run) và đưa ảnh PNG vào câu hỏi. */
+/** Hình kèm câu hỏi: hình hình học / đồ thị vẽ ngay trên trình duyệt, hoặc tranh minh họa tình huống thực tế do Gemini vẽ. */
+import { generateScene } from '../../toan/hinh-thuc-te/imageAi';
 import type { Figure, Question } from './model';
-
-const DEFAULT_SERVER = 'https://edukit-server-324555765437.asia-southeast1.run.app';
-const SERVER_KEY = 'edukit_server_url';
-
-export const getServerUrl = () => {
-  try {
-    return (localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER).replace(/\/+$/, '');
-  } catch {
-    return DEFAULT_SERVER;
-  }
-};
+import { SpecError, specToSvg, svgToPng } from './figureSvg';
 
 export const DEFAULT_FIGURE_WIDTH_CM = 8;
+export const SCENE_WIDTH_CM = 10;
 
 export const FIGURE_EXAMPLE = `{
   "points": {"A": [0, 3], "B": [-2, 0], "C": [4, 0], "H": [0, 0]},
   "polygons": [["A", "B", "C"]],
   "segments": [["A", "H", "dashed"]],
   "right_angles": [["A", "H", "B"]]
+}`;
+
+export const SCENE_EXAMPLE = `{
+  "scene": "Một cái thang dựa vào bức tường nhà, chân thang đặt trên sân phẳng"
 }`;
 
 export class FigureError extends Error {}
@@ -34,49 +30,47 @@ export function parseSpec(text: string): Record<string, unknown> {
   return v as Record<string, unknown>;
 }
 
-const toDataUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => resolve(String(fr.result));
-    fr.onerror = () => reject(new FigureError('Không đọc được ảnh nhận về.'));
-    fr.readAsDataURL(blob);
-  });
+export const isScene = (specText: string) => {
+  try {
+    return typeof parseSpec(specText).scene === 'string';
+  } catch {
+    return false;
+  }
+};
 
-const imageRatio = (url: string) =>
-  new Promise<number>((resolve) => {
+/** Thu nhỏ ảnh AI về PNG rộng tối đa 1000px để file đề nhẹ */
+function toPng(src: string, maxW = 1000): Promise<{ png: string; ratio: number }> {
+  return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img.naturalWidth ? img.naturalHeight / img.naturalWidth : 0.75);
-    img.onerror = () => resolve(0.75);
-    img.src = url;
+    img.onload = () => {
+      const k = Math.min(1, maxW / img.naturalWidth);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k);
+      c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      resolve({ png: c.toDataURL('image/png'), ratio: c.height / c.width });
+    };
+    img.onerror = () => reject(new FigureError('Ảnh nhận về không mở được.'));
+    img.src = src;
   });
+}
 
-/** Gửi mô tả hình lên máy chủ, nhận về ảnh PNG */
+/** Vẽ hình theo mô tả: có "scene" thì nhờ Gemini vẽ tranh tình huống, ngược lại dựng hình học / đồ thị trên trình duyệt */
 export async function renderFigure(specText: string, signal?: AbortSignal): Promise<{ png: string; ratio: number }> {
   const spec = parseSpec(specText);
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 70000);
-  const onAbort = () => ctrl.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    const res = await fetch(`${getServerUrl()}/ve-hinh`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec }), signal: ctrl.signal });
-    if (!res.ok) {
-      let detail = '';
-      try {
-        detail = ((await res.json()) as { detail?: string }).detail ?? '';
-      } catch {
-        /* bỏ qua */
-      }
-      throw new FigureError(res.status === 429 ? 'Vẽ quá nhiều hình trong một phút, đợi một chút rồi thử lại.' : `Máy chủ không vẽ được hình${detail ? `: ${detail}` : ` (mã ${res.status})`}.`);
+    if (typeof spec.scene === 'string') {
+      if (!spec.scene.trim()) throw new FigureError('Mô tả tình huống đang trống.');
+      const img = await generateScene(spec.scene, signal);
+      return await toPng(img.src);
     }
-    const png = await toDataUrl(await res.blob());
-    return { png, ratio: await imageRatio(png) };
+    const svg = specToSvg(spec);
+    return { png: await svgToPng(svg), ratio: svg.h / svg.w };
   } catch (e) {
     if (e instanceof FigureError) throw e;
+    if (e instanceof SpecError) throw new FigureError(e.message);
     if (signal?.aborted) throw e;
-    throw new FigureError(ctrl.signal.aborted ? 'Máy chủ vẽ hình phản hồi quá lâu, thử lại sau.' : 'Không kết nối được máy chủ vẽ hình. Kiểm tra mạng rồi thử lại.');
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
+    throw new FigureError((e as Error)?.message || 'Không vẽ được hình.');
   }
 }
 
@@ -86,19 +80,21 @@ export async function drawFigure(fig: Figure, signal?: AbortSignal): Promise<Fig
 }
 
 /** Vẽ hình cho các câu có mô tả nhưng chưa có ảnh; câu nào lỗi thì giữ mô tả để người dùng bấm vẽ lại */
-export async function drawMissing(questions: Question[], signal?: AbortSignal): Promise<{ questions: Question[]; failed: number }> {
+export async function drawMissing(questions: Question[], signal?: AbortSignal): Promise<{ questions: Question[]; failed: number; lastError: string }> {
   let failed = 0;
+  let lastError = '';
   const out: Question[] = [];
   for (const q of questions) {
     if (q.figure && !q.figure.png && !signal?.aborted) {
       try {
         out.push({ ...q, figure: await drawFigure(q.figure, signal) });
         continue;
-      } catch {
+      } catch (e) {
         failed++;
+        lastError = (e as Error).message;
       }
     }
     out.push(q);
   }
-  return { questions: out, failed };
+  return { questions: out, failed, lastError };
 }

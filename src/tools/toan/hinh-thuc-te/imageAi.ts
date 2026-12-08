@@ -1,5 +1,5 @@
 /** Tạo ảnh cảnh thực tế bằng Gemini (khóa API của người dùng, lưu trong trình duyệt). */
-import { readApiKey } from '../../dung-chung/tao-de-kiem-tra/ai';
+import { readApiKey } from '../../dung-chung/tao-de-kiem-tra/apiKey';
 
 export const IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image'];
 const MODEL_KEY = 'edukit_gemini_image_model';
