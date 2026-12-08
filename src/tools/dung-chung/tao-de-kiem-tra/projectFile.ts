@@ -14,7 +14,7 @@ const LONG = 20000;
 
 function figureOf(v: unknown): { figure?: Figure } {
   if (!isRecord(v) || typeof v.spec !== 'string') return {};
-  const png = typeof v.png === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(v.png) && v.png.length < 3_000_000 ? v.png : undefined;
+  const png = typeof v.png === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(v.png) && v.png.length < 6_000_000 ? v.png : undefined;
   return { figure: { spec: v.spec.slice(0, 6000), png, ratio: num(v.ratio, 0.2, 3, 0.75), widthCm: num(v.widthCm, 2, 17, 8) } };
 }
 
@@ -94,6 +94,7 @@ export function parseExam(raw: string): ExamDoc {
           solution: text(q.solution, LONG),
           points: num(q.points, 0, 20, config.points[type]),
           ...figureOf(q.figure),
+          ...(figureOf(q.scene).figure ? { scene: figureOf(q.scene).figure } : {}),
         },
       ];
     });

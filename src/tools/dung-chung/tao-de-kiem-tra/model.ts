@@ -84,6 +84,8 @@ export interface Question {
   solution: string;
   points: number;
   figure?: Figure;
+  /** Tranh minh họa tình huống thực tế (Gemini vẽ), đặt trước hình vẽ */
+  scene?: Figure;
 }
 
 export interface ExamTemplate {
