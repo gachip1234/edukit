@@ -1,0 +1,514 @@
+import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { Copy, Download, FolderOpen, House, ImagePlus, Redo2, Save, Sparkles, Undo2 } from 'lucide-react';
+import { subjectHref, toolHref } from '../../../app/router';
+import { toolsOf, type ToolId } from '../../registry';
+import { readApiKey, saveApiKey } from '../../dung-chung/tao-de-kiem-tra/ai';
+import { downloadBlob } from '../hinh-khong-gian/exportImage';
+import { copyPng, downloadPng, bgHref } from './exportImage';
+import { ImageAiError, generateScene, loadImageFile } from './imageAi';
+import { type Doc, type Pt, FONT, RED, buildShapes, emptyDoc, histReducer, initHist, newId, nextName, removePoint } from './model';
+import { parseDoc, serializeDoc } from './projectFile';
+import { SCENE_LIST } from './scenes';
+import { TEMPLATES, applyTemplate, type Template } from './templates';
+
+type Tool = 'select' | 'point' | 'seg' | 'right' | 'angle' | 'text';
+type Sel = { kind: 'pt' | 'seg' | 'right' | 'angle' | 'text' | 'fill'; id: string } | null;
+
+const TOOLS: { id: Tool; label: string; hint: string; need: number }[] = [
+  { id: 'select', label: 'Chọn / kéo', hint: 'Kéo điểm và chữ để chỉnh vị trí', need: 0 },
+  { id: 'point', label: 'Điểm', hint: 'Bấm lên ảnh để đặt điểm', need: 0 },
+  { id: 'seg', label: 'Đoạn thẳng', hint: 'Bấm lần lượt 2 điểm để nối', need: 2 },
+  { id: 'right', label: 'Góc vuông', hint: 'Bấm 3 điểm: một cạnh, đỉnh góc vuông, cạnh còn lại', need: 3 },
+  { id: 'angle', label: 'Cung góc', hint: 'Bấm 3 điểm: một cạnh, đỉnh góc, cạnh còn lại', need: 3 },
+  { id: 'text', label: 'Chữ', hint: 'Bấm lên ảnh để thêm nhãn số đo', need: 0 },
+];
+
+const iconButton = 'h-11 short:h-9 px-3 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-bold flex items-center justify-center gap-2 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed';
+const chip = 'h-9 px-3 rounded-lg border text-xs font-semibold';
+const inputCls = 'h-9 px-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 min-w-0';
+const AUTOSAVE = 'edukit_hinh_thuc_te';
+
+function loadInitial(): Doc {
+  try {
+    const t = localStorage.getItem(AUTOSAVE);
+    if (t) return parseDoc(t);
+  } catch {
+    /* dùng bản trống */
+  }
+  const d = emptyDoc();
+  const t = TEMPLATES[0];
+  return { ...d, bg: { kind: 'builtin', id: t.scene }, ...applyTemplate(t, d.w, d.h) };
+}
+
+const HinhThucTeApp: React.FC = () => {
+  const [hist, dispatch] = useReducer(histReducer, undefined, () => initHist(loadInitial()));
+  const doc = hist.doc;
+  const [tool, setTool] = useState<Tool>('select');
+  const [pending, setPending] = useState<string[]>([]);
+  const [sel, setSel] = useState<Sel>(null);
+  const [tpl, setTpl] = useState<Template | null>(TEMPLATES[0]);
+  const [scenePrompt, setScenePrompt] = useState(TEMPLATES[0].prompt);
+  const [apiKey, setApiKey] = useState(readApiKey);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const imgRef = useRef<HTMLInputElement>(null);
+  const drag = useRef<{ kind: 'pt' | 'text'; id: string; moved: boolean } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const notify = useCallback((text: string, bad = false) => setToast({ text, bad }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Tự lưu bản đang làm (ảnh nền nặng quá hạn mức trình duyệt thì bỏ qua)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE, serializeDoc(doc));
+      } catch {
+        /* hết chỗ lưu: bỏ qua */
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [doc]);
+
+  const set = (fn: (d: Doc) => Doc) => dispatch({ type: 'set', doc: fn(doc) });
+
+  const clearTransient = useCallback(() => {
+    setPending([]);
+    setSel(null);
+  }, []);
+
+  // Phím tắt: hoàn tác, làm lại, xóa, thoát công cụ
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        dispatch({ type: 'redo' });
+      } else if (e.key === 'Escape') {
+        setTool('select');
+        setPending([]);
+        setSel(null);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
+        e.preventDefault();
+        removeSel();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, doc]);
+
+  const removeSel = () => {
+    if (!sel) return;
+    if (sel.kind === 'pt') set((d) => removePoint(d, sel.id));
+    else if (sel.kind === 'seg') set((d) => ({ ...d, segs: d.segs.filter((x) => x.id !== sel.id) }));
+    else if (sel.kind === 'right') set((d) => ({ ...d, rights: d.rights.filter((x) => x.id !== sel.id) }));
+    else if (sel.kind === 'angle') set((d) => ({ ...d, angles: d.angles.filter((x) => x.id !== sel.id) }));
+    else if (sel.kind === 'fill') set((d) => ({ ...d, fills: d.fills.filter((x) => x.id !== sel.id) }));
+    else set((d) => ({ ...d, texts: d.texts.filter((x) => x.id !== sel.id) }));
+    setSel(null);
+  };
+
+  // ---------- Tọa độ & thao tác trên ảnh ----------
+  const toSvg = (e: React.PointerEvent) => {
+    const svg = svgRef.current!;
+    const m = svg.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return { x: Math.max(0, Math.min(doc.w, p.x)), y: Math.max(0, Math.min(doc.h, p.y)) };
+  };
+
+  const onBgDown = (e: React.PointerEvent) => {
+    const { x, y } = toSvg(e);
+    if (tool === 'point') {
+      const id = newId('p');
+      set((d) => ({ ...d, pts: [...d.pts, { id, name: nextName(d.pts), x, y }] }));
+      setSel({ kind: 'pt', id });
+    } else if (tool === 'text') {
+      const id = newId('t');
+      set((d) => ({ ...d, texts: [...d.texts, { id, x, y, text: '? m' }] }));
+      setSel({ kind: 'text', id });
+      setTool('select');
+    } else {
+      setSel(null);
+      setPending([]);
+    }
+  };
+
+  const onPointDown = (e: React.PointerEvent, p: Pt) => {
+    e.stopPropagation();
+    if (tool === 'select' || tool === 'point' || tool === 'text') {
+      setSel({ kind: 'pt', id: p.id });
+      dispatch({ type: 'begin' });
+      drag.current = { kind: 'pt', id: p.id, moved: false };
+      svgRef.current?.setPointerCapture(e.pointerId);
+      return;
+    }
+    const need = TOOLS.find((t) => t.id === tool)!.need;
+    const next = [...pending, p.id];
+    if (next.length < need) {
+      setPending(next);
+      return;
+    }
+    setPending([]);
+    if (tool === 'seg') {
+      if (next[0] === next[1]) return;
+      set((d) => (d.segs.some((s) => (s.a === next[0] && s.b === next[1]) || (s.a === next[1] && s.b === next[0])) ? d : { ...d, segs: [...d.segs, { id: newId('s'), a: next[0], b: next[1] }] }));
+    } else if (tool === 'right') {
+      set((d) => ({ ...d, rights: [...d.rights, { id: newId('r'), a: next[0], v: next[1], b: next[2] }] }));
+    } else if (tool === 'angle') {
+      set((d) => ({ ...d, angles: [...d.angles, { id: newId('g'), a: next[0], v: next[1], b: next[2], label: 'α' }] }));
+    }
+  };
+
+  const onTextDown = (e: React.PointerEvent, id: string) => {
+    e.stopPropagation();
+    setSel({ kind: 'text', id });
+    dispatch({ type: 'begin' });
+    drag.current = { kind: 'text', id, moved: false };
+    svgRef.current?.setPointerCapture(e.pointerId);
+  };
+
+  const onMove = (e: React.PointerEvent) => {
+    const dr = drag.current;
+    if (!dr) return;
+    const { x, y } = toSvg(e);
+    dr.moved = true;
+    if (dr.kind === 'pt') dispatch({ type: 'live', fn: (d) => ({ ...d, pts: d.pts.map((p) => (p.id === dr.id ? { ...p, x, y } : p)) }) });
+    else dispatch({ type: 'live', fn: (d) => ({ ...d, texts: d.texts.map((t) => (t.id === dr.id ? { ...t, x, y } : t)) }) });
+  };
+
+  const onUp = () => {
+    const dr = drag.current;
+    drag.current = null;
+    if (dr && !dr.moved) dispatch({ type: 'cancel' });
+  };
+
+  // ---------- Nền, mẫu, AI ----------
+  const pickScene = (id: (typeof SCENE_LIST)[number]['id']) => {
+    set((d) => ({ ...d, bg: { kind: 'builtin', id }, w: 1200, h: 800 }));
+  };
+
+  const pickTemplate = (t: Template) => {
+    setTpl(t);
+    setScenePrompt(t.prompt);
+    clearTransient();
+    setTool('select');
+    set((d) => {
+      const builtin = d.bg.kind === 'builtin';
+      const w = builtin ? 1200 : d.w, h = builtin ? 800 : d.h;
+      return { ...d, bg: builtin ? { kind: 'builtin', id: t.scene } : d.bg, w, h, ...applyTemplate(t, w, h) };
+    });
+  };
+
+  const onUpload = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const { src, w, h } = await loadImageFile(f);
+      set((d) => ({ ...d, bg: { kind: 'image', src }, w, h }));
+      notify('Đã đặt ảnh làm nền. Kéo các điểm cho khớp với vật trong ảnh.');
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  };
+
+  const makeAi = async () => {
+    if (!scenePrompt.trim()) return notify('Hãy mô tả cảnh cần tạo.', true);
+    saveApiKey(apiKey);
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setBusy(true);
+    try {
+      const { src, w, h } = await generateScene(scenePrompt, ctrl.signal);
+      set((d) => ({ ...d, bg: { kind: 'image', src }, w, h, pts: d.pts.map((p) => ({ ...p, x: (p.x / d.w) * w, y: (p.y / d.h) * h })), texts: d.texts.map((t) => ({ ...t, x: (t.x / d.w) * w, y: (t.y / d.h) * h })) }));
+      notify('Đã tạo ảnh. Kéo các điểm cho khớp với vật trong ảnh.');
+    } catch (e) {
+      if (!ctrl.signal.aborted) notify(e instanceof ImageAiError ? e.message : 'Không tạo được ảnh, thử lại sau.', true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ---------- Tệp và xuất ----------
+  const handleSave = () => {
+    downloadBlob(new Blob([serializeDoc(doc)], { type: 'application/json' }), `hinh-thuc-te-${Date.now()}.edukithinh`);
+  };
+  const handleOpen = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      dispatch({ type: 'reset', doc: parseDoc(await f.text()) });
+      clearTransient();
+      setTpl(null);
+      notify('Đã mở tệp.');
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  };
+  const handleDownload = async () => {
+    try {
+      await downloadPng(doc);
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  };
+  const handleCopy = async () => {
+    try {
+      notify((await copyPng(doc)) === 'copied' ? 'Đã sao chép ảnh, dán vào Word hoặc PowerPoint.' : 'Trình duyệt không cho sao chép, ảnh đã được tải về.');
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  };
+
+  const shapes = buildShapes(doc);
+  const ptById = new Map(doc.pts.map((p) => [p.id, p]));
+  const toolInfo = TOOLS.find((t) => t.id === tool)!;
+  const selected = (k: NonNullable<Sel>['kind'], id: string) => sel?.kind === k && sel.id === id;
+  const pname = (id: string) => ptById.get(id)?.name ?? '?';
+  const R = doc.style.lineWidth * 1.15;
+
+  return (
+    <div className="flex flex-col w-full overflow-hidden bg-white" style={{ height: 'var(--app-h, 100%)' }}>
+      <header className="shrink-0 h-14 short:h-12 px-2 md:px-4 flex items-center gap-1.5 md:gap-2 border-b border-slate-200 bg-white">
+        <a href={subjectHref('toan')} title="Về danh sách công cụ môn Toán" aria-label="Về danh sách công cụ môn Toán" className="w-10 h-10 short:w-8 short:h-8 shrink-0 rounded-xl bg-blue-600 text-white flex items-center justify-center">
+          <House className="w-5 h-5" />
+        </a>
+        <a href={subjectHref('toan')} className="hidden md:inline text-sm text-blue-700 px-1">
+          Toán học /
+        </a>
+        <select value="hinh-thuc-te" onChange={(e) => (window.location.hash = toolHref(e.target.value as ToolId))} aria-label="Chuyển công cụ" className="min-w-0 h-11 short:h-9 px-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900">
+          {toolsOf('toan').map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <span className="flex-1" />
+        <button type="button" onClick={() => dispatch({ type: 'undo' })} disabled={!hist.past.length} title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác" className={iconButton}>
+          <Undo2 className="w-4 h-4" />
+        </button>
+        <button type="button" onClick={() => dispatch({ type: 'redo' })} disabled={!hist.future.length} title="Làm lại (Ctrl+Y)" aria-label="Làm lại" className={iconButton}>
+          <Redo2 className="w-4 h-4" />
+        </button>
+        <input ref={fileRef} type="file" accept=".edukithinh,application/json" className="hidden" onChange={(e) => { void handleOpen(e.target.files?.[0]); e.target.value = ''; }} />
+        <button type="button" onClick={() => fileRef.current?.click()} title="Mở tệp (.edukithinh)" aria-label="Mở tệp" className={iconButton}>
+          <FolderOpen className="w-4 h-4" />
+          <span className="hidden lg:inline">Mở</span>
+        </button>
+        <button type="button" onClick={handleSave} title="Lưu tệp (.edukithinh)" aria-label="Lưu tệp" className={iconButton}>
+          <Save className="w-4 h-4" />
+          <span className="hidden lg:inline">Lưu</span>
+        </button>
+        <button type="button" onClick={handleDownload} title="Tải ảnh PNG về máy" aria-label="Tải ảnh PNG" className={`${iconButton} hidden sm:flex`}>
+          <Download className="w-4 h-4" />
+        </button>
+        <button type="button" onClick={handleCopy} title="Sao chép ảnh để dán vào Word, PowerPoint" aria-label="Sao chép ảnh" className="h-11 short:h-9 px-3 md:px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-2">
+          <Copy className="w-4 h-4" />
+          <span className="hidden md:inline">Sao chép ảnh</span>
+        </button>
+      </header>
+
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+        <section aria-label="Bảng vẽ" className="flex-1 min-h-[45%] md:min-h-0 min-w-0 flex flex-col bg-slate-100">
+          <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 bg-white border-b border-slate-200">
+            {TOOLS.map((t) => (
+              <button key={t.id} type="button" aria-pressed={tool === t.id} title={t.hint} onClick={() => { setTool(t.id); setPending([]); }} className={`${chip} ${tool === t.id ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
+                {t.label}
+              </button>
+            ))}
+            {sel && (
+              <button type="button" onClick={removeSel} className={`${chip} border-rose-300 text-rose-700 bg-white`}>
+                Xóa mục chọn
+              </button>
+            )}
+          </div>
+          <div className="shrink-0 px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-50 border-b border-blue-100" role="status">
+            {toolInfo.hint}
+            {pending.length > 0 && ` (đã chọn ${pending.map(pname).join(', ')})`}
+          </div>
+          <div className="flex-1 min-h-0 p-2">
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${doc.w} ${doc.h}`}
+              width="100%"
+              height="100%"
+              role="img"
+              aria-label="Ảnh nền và mô hình toán học vẽ chồng lên"
+              className="block touch-none select-none"
+              style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}
+              onPointerDown={onBgDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+            >
+              <image href={bgHref(doc)} x={0} y={0} width={doc.w} height={doc.h} preserveAspectRatio="none" />
+              {shapes.map((s, i) => {
+                switch (s.k) {
+                  case 'fill': return <path key={i} d={s.d} fill={s.color} fillOpacity={0.22} />;
+                  case 'line': return <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={s.color} strokeWidth={s.w} strokeLinecap="round" strokeDasharray={s.dashed ? `${s.w * 3} ${s.w * 2.4}` : undefined} />;
+                  case 'path': return <path key={i} d={s.d} fill="none" stroke={s.color} strokeWidth={s.w} strokeLinecap="round" strokeLinejoin="round" />;
+                  case 'dot': return <circle key={i} cx={s.x} cy={s.y} r={s.r} fill={s.color} stroke="#fff" strokeWidth={2} />;
+                  case 'text': return <text key={i} x={s.x} y={s.y} textAnchor="middle" fontFamily={FONT} fontSize={s.size} fontWeight={700} fontStyle={s.italic ? 'italic' : 'normal'} fill={s.color} stroke="#fff" strokeWidth={s.size / 5} paintOrder="stroke" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>{s.text}</text>;
+                }
+              })}
+              {doc.texts.map((t) => (
+                <circle key={t.id} cx={t.x} cy={t.y - doc.style.labelSize * 0.3} r={doc.style.labelSize * 0.9} fill={selected('text', t.id) ? '#2563eb' : 'transparent'} fillOpacity={0.18} stroke={selected('text', t.id) ? '#2563eb' : 'none'} strokeDasharray="6 5" strokeWidth={2} onPointerDown={(e) => onTextDown(e, t.id)} style={{ cursor: 'move' }} />
+              ))}
+              {doc.pts.map((p) => (
+                <g key={p.id} onPointerDown={(e) => onPointDown(e, p)} style={{ cursor: tool === 'select' ? 'move' : 'pointer' }}>
+                  <circle cx={p.x} cy={p.y} r={Math.max(24, R * 3.5)} fill="transparent" />
+                  {(selected('pt', p.id) || pending.includes(p.id)) && <circle cx={p.x} cy={p.y} r={R * 2.6} fill="none" stroke="#2563eb" strokeWidth={3} strokeDasharray="6 5" />}
+                </g>
+              ))}
+            </svg>
+          </div>
+        </section>
+
+        <aside aria-label="Bảng điều khiển" className="md:w-[360px] shrink-0 min-h-0 overflow-y-auto border-t md:border-t-0 md:border-l border-slate-200 bg-white p-3 flex flex-col gap-4 max-h-[55%] md:max-h-none">
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-slate-900">1. Ảnh nền</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {SCENE_LIST.map((s) => (
+                <button key={s.id} type="button" aria-pressed={doc.bg.kind === 'builtin' && doc.bg.id === s.id} onClick={() => pickScene(s.id)} className={`${chip} ${doc.bg.kind === 'builtin' && doc.bg.id === s.id ? 'bg-blue-50 border-blue-500 text-blue-800' : 'bg-white border-slate-300 text-slate-700'}`}>
+                  {s.name}
+                </button>
+              ))}
+            </div>
+            <input ref={imgRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => { void onUpload(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" onClick={() => imgRef.current?.click()} className={`${iconButton} self-start`}>
+              <ImagePlus className="w-4 h-4" /> Tải ảnh thật lên
+            </button>
+            <label className="text-xs font-semibold text-slate-600">
+              Mô tả cảnh để AI tạo ảnh
+              <textarea value={scenePrompt} onChange={(e) => setScenePrompt(e.target.value)} rows={4} className={`${inputCls} mt-1 h-auto w-full py-1.5 font-normal`} />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Khóa API Gemini (chỉ lưu trong trình duyệt này)
+              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" className={`${inputCls} mt-1 w-full font-normal`} />
+            </label>
+            <button type="button" onClick={makeAi} disabled={busy} className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60">
+              <Sparkles className="w-4 h-4" /> {busy ? 'Đang tạo ảnh…' : 'Tạo ảnh bằng AI'}
+            </button>
+            <p className="text-xs text-slate-500">Ảnh AI chỉ để minh họa, tỉ lệ không chính xác. Kéo các điểm cho khớp với vật trong ảnh. Mô hình tạo ảnh của Gemini có thể cần khóa đã bật thanh toán.</p>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-slate-900">2. Mẫu bài toán thực tế</h2>
+            <div className="flex flex-col gap-1.5">
+              {TEMPLATES.map((t) => (
+                <button key={t.id} type="button" aria-pressed={tpl?.id === t.id} onClick={() => pickTemplate(t)} className={`text-left px-3 py-2 rounded-lg border text-sm font-semibold ${tpl?.id === t.id ? 'bg-blue-50 border-blue-500 text-blue-900' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'}`}>
+                  {t.name}
+                </button>
+              ))}
+            </div>
+            {tpl && (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-sm text-slate-800 flex flex-col gap-1.5">
+                <p><b>Đề gợi ý:</b> {tpl.problem}</p>
+                <p><b>Lời giải:</b> {tpl.solution}</p>
+              </div>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-slate-900">3. Chỉnh mô hình toán</h2>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs font-semibold text-slate-600">
+                Độ dày nét
+                <input type="range" min={2} max={14} value={doc.style.lineWidth} onChange={(e) => dispatch({ type: 'live', fn: (d) => ({ ...d, style: { ...d.style, lineWidth: Number(e.target.value) } }) })} className="w-full" />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Cỡ chữ
+                <input type="range" min={20} max={80} value={doc.style.labelSize} onChange={(e) => dispatch({ type: 'live', fn: (d) => ({ ...d, style: { ...d.style, labelSize: Number(e.target.value) } }) })} className="w-full" />
+              </label>
+            </div>
+
+            <List title="Điểm" empty="Chưa có điểm. Chọn công cụ Điểm rồi bấm lên ảnh.">
+              {doc.pts.map((p) => (
+                <Row key={p.id} on={selected('pt', p.id)} onSelect={() => setSel({ kind: 'pt', id: p.id })} onDelete={() => { set((d) => removePoint(d, p.id)); setSel(null); }}>
+                  <input value={p.name} maxLength={12} aria-label="Tên điểm" onChange={(e) => set((d) => ({ ...d, pts: d.pts.map((q) => (q.id === p.id ? { ...q, name: e.target.value } : q)) }))} className={`${inputCls} w-16`} />
+                  <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!p.hide} onChange={(e) => set((d) => ({ ...d, pts: d.pts.map((q) => (q.id === p.id ? { ...q, hide: e.target.checked } : q)) }))} /> ẩn tên</label>
+                </Row>
+              ))}
+            </List>
+            <List title="Đoạn thẳng và số đo" empty="Chưa có đoạn thẳng.">
+              {doc.segs.map((s) => (
+                <Row key={s.id} on={selected('seg', s.id)} onSelect={() => setSel({ kind: 'seg', id: s.id })} onDelete={() => { set((d) => ({ ...d, segs: d.segs.filter((x) => x.id !== s.id) })); setSel(null); }}>
+                  <span className="text-xs font-bold w-9 shrink-0">{pname(s.a)}{pname(s.b)}</span>
+                  <input value={s.label ?? ''} placeholder="số đo" aria-label="Số đo của đoạn" onChange={(e) => set((d) => ({ ...d, segs: d.segs.map((x) => (x.id === s.id ? { ...x, label: e.target.value } : x)) }))} className={`${inputCls} w-20`} />
+                  <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!s.dashed} onChange={(e) => set((d) => ({ ...d, segs: d.segs.map((x) => (x.id === s.id ? { ...x, dashed: e.target.checked } : x)) }))} /> đứt</label>
+                  <label className="text-xs flex items-center gap-1" title="Tô đỏ đại lượng cần tìm"><input type="checkbox" checked={s.color === RED} onChange={(e) => set((d) => ({ ...d, segs: d.segs.map((x) => (x.id === s.id ? { ...x, color: e.target.checked ? RED : undefined } : x)) }))} /> đỏ</label>
+                  <button type="button" title="Đổi bên đặt số đo" aria-label="Đổi bên đặt số đo" onClick={() => set((d) => ({ ...d, segs: d.segs.map((x) => (x.id === s.id ? { ...x, side: x.side === -1 ? 1 : -1 } : x)) }))} className="text-xs px-1.5 h-7 rounded border border-slate-300">⇅</button>
+                </Row>
+              ))}
+            </List>
+            <List title="Góc" empty="Chưa có góc.">
+              {doc.rights.map((r) => (
+                <Row key={r.id} on={selected('right', r.id)} onSelect={() => setSel({ kind: 'right', id: r.id })} onDelete={() => { set((d) => ({ ...d, rights: d.rights.filter((x) => x.id !== r.id) })); setSel(null); }}>
+                  <span className="text-xs">Góc vuông tại {pname(r.v)}</span>
+                </Row>
+              ))}
+              {doc.angles.map((g) => (
+                <Row key={g.id} on={selected('angle', g.id)} onSelect={() => setSel({ kind: 'angle', id: g.id })} onDelete={() => { set((d) => ({ ...d, angles: d.angles.filter((x) => x.id !== g.id) })); setSel(null); }}>
+                  <span className="text-xs shrink-0">Góc {pname(g.v)}</span>
+                  <input value={g.label} maxLength={20} aria-label="Số đo góc" onChange={(e) => set((d) => ({ ...d, angles: d.angles.map((x) => (x.id === g.id ? { ...x, label: e.target.value } : x)) }))} className={`${inputCls} w-20`} />
+                </Row>
+              ))}
+            </List>
+            <List title="Chữ ghi chú" empty="Chưa có chữ ghi chú.">
+              {doc.texts.map((t) => (
+                <Row key={t.id} on={selected('text', t.id)} onSelect={() => setSel({ kind: 'text', id: t.id })} onDelete={() => { set((d) => ({ ...d, texts: d.texts.filter((x) => x.id !== t.id) })); setSel(null); }}>
+                  <input value={t.text} maxLength={80} aria-label="Nội dung chữ" onChange={(e) => set((d) => ({ ...d, texts: d.texts.map((x) => (x.id === t.id ? { ...x, text: e.target.value } : x)) }))} className={`${inputCls} flex-1`} />
+                  <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={t.color === RED} onChange={(e) => set((d) => ({ ...d, texts: d.texts.map((x) => (x.id === t.id ? { ...x, color: e.target.checked ? RED : undefined } : x)) }))} /> đỏ</label>
+                </Row>
+              ))}
+            </List>
+            {doc.fills.length > 0 && (
+              <List title="Vùng tô màu" empty="">
+                {doc.fills.map((f) => (
+                  <Row key={f.id} on={selected('fill', f.id)} onSelect={() => setSel({ kind: 'fill', id: f.id })} onDelete={() => { set((d) => ({ ...d, fills: d.fills.filter((x) => x.id !== f.id) })); setSel(null); }}>
+                    <span className="text-xs">Tô {f.pts.map(pname).join('')}</span>
+                  </Row>
+                ))}
+              </List>
+            )}
+          </section>
+        </aside>
+      </div>
+
+      {toast && (
+        <div role="status" className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-xl text-sm font-semibold shadow-lg ${toast.bad ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'}`}>
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const List: React.FC<{ title: string; empty: string; children: React.ReactNode }> = ({ title, empty, children }) => {
+  const kids = React.Children.toArray(children);
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="text-xs font-bold text-slate-600">{title}</h3>
+      {kids.length > 0 ? kids : <p className="text-xs text-slate-500">{empty}</p>}
+    </div>
+  );
+};
+
+const Row: React.FC<{ on: boolean; onSelect: () => void; onDelete: () => void; children: React.ReactNode }> = ({ on, onSelect, onDelete, children }) => (
+  <div onFocusCapture={onSelect} className={`flex items-center gap-1.5 flex-wrap rounded-lg border px-2 py-1.5 ${on ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'}`}>
+    {children}
+    <button type="button" onClick={onDelete} aria-label="Xóa" title="Xóa" className="ml-auto text-xs px-2 h-7 rounded border border-rose-200 text-rose-700 bg-white">Xóa</button>
+  </div>
+);
+
+export default HinhThucTeApp;

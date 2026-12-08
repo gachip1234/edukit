@@ -10,7 +10,7 @@ import suArt from '../app/art/lich-su-dia-li.svg';
 import chungArt from '../app/art/dung-chung.svg';
 
 export type SubjectId = 'toan' | 'khoa-hoc-tu-nhien' | 'tin-hoc' | 'lich-su-dia-li' | 'dung-chung';
-export type ToolId = 'hinh-phang' | 'hinh-khong-gian' | 'tao-de-kiem-tra';
+export type ToolId = 'hinh-phang' | 'hinh-khong-gian' | 'hinh-thuc-te' | 'tao-de-kiem-tra';
 
 export interface Subject {
   id: SubjectId;
@@ -107,6 +107,14 @@ export const TOOLS: ToolInfo[] = [
     name: 'Hình học không gian',
     summary: 'Khối đa diện, nét khuất tự động',
     description: 'Hình hộp, lập phương, lăng trụ, hình chóp. Xoay hình, nét khuất tự chuyển thành nét đứt.',
+  },
+  {
+    id: 'hinh-thuc-te',
+    subject: 'toan',
+    name: 'Hình thực tế',
+    summary: 'Ảnh đời thực + mô hình toán',
+    description: 'Ảnh cảnh thực tế (AI tạo, ảnh tải lên hoặc cảnh vẽ sẵn) kèm tam giác, góc, số đo vẽ chồng lên: đo chiều cao cây, tòa nhà, bề rộng sông, thang dựa tường.',
+    isNew: true,
   },
   {
     id: 'tao-de-kiem-tra',
