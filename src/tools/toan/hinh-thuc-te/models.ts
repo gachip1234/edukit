@@ -69,7 +69,7 @@ export const MODELS: ModelDef[] = [
     solution: '△ABC ∽ △DEF (g.g) ⇒ AB/DE = AC/DF ⇒ AB = 1,5 · 8 : 1,6 = 7,5 m.',
     prompt: 'Một cái cây lớn đứng ở bên trái khung hình trên bãi cỏ bằng phẳng, nắng chiều tạo bóng cây đổ dài sang bên phải trên mặt đất; ở giữa ảnh có một cọc tiêu thẳng đứng sơn đỏ trắng cao khoảng 1,5 m cũng đổ bóng ngắn hơn sang phải. Góc chụp ngang, nhìn từ xa, toàn cảnh thấy rõ gốc, ngọn cây và đầu bóng.',
     params: [
-      P('gx', 'Gốc cây: vị trí ngang', 27.5, 2, 98, 'Cái cây'), P('gy', 'Mặt đất: vị trí dọc', 80, 20, 98, 'Cái cây'),
+      P('gx', 'Gốc cây: vị trí ngang', 27.5, 2, 98, 'Cái cây'), P('gy', 'Gốc cây: vị trí dọc', 80, 20, 98, 'Cái cây'), P('tilt', 'Độ nghiêng mặt đất (phải xuống +)', 0, -30, 30, 'Cái cây', '°', 0.5),
       P('treeH', 'Chiều cao cây trên ảnh', 63.75, 5, 95, 'Cái cây'), P('shadowL', 'Độ dài bóng cây', 41.7, 3, 90, 'Cái cây'),
       P('stakeX', 'Cọc: vị trí ngang', 53.3, 2, 98, 'Cái cọc'), P('stakeH', 'Chiều cao cọc trên ảnh', 17.5, 2, 70, 'Cái cọc'),
     ],
@@ -79,8 +79,10 @@ export const MODELS: ModelDef[] = [
       const b = new B(w, h), d = v.dir ?? 1;
       const gx = (v.gx / 100) * w, gy = (v.gy / 100) * h, th = (v.treeH / 100) * h, sl = (v.shadowL / 100) * w;
       const sx = (v.stakeX / 100) * w, sh = (v.stakeH / 100) * h;
-      b.pt('A', gx, gy); b.pt('B', gx, gy - th); b.pt('C', gx + d * sl, gy);
-      b.pt('D', sx, gy); b.pt('E', sx, gy - sh); b.pt('F', sx + d * sl * (sh / th), gy);
+      const tn = Math.tan(((v.tilt ?? 0) * Math.PI) / 180), gd = (x: number) => gy + (x - gx) * tn;
+      const cx = gx + d * sl, fx = sx + d * sl * (sh / th);
+      b.pt('A', gx, gy); b.pt('B', gx, gy - th); b.pt('C', cx, gd(cx));
+      b.pt('D', sx, gd(sx)); b.pt('E', sx, gd(sx) - sh); b.pt('F', fx, gd(fx));
       b.seg('A', 'B', { label: l.h, red: true, side: -d as 1 | -1 }); b.seg('A', 'C', { label: l.ac, side: d as 1 | -1, t: 0.22 }); b.seg('B', 'C', { dashed: true });
       b.seg('D', 'E', { label: l.de, side: -d as 1 | -1 }); b.seg('D', 'F', { label: l.df, side: d as 1 | -1 }); b.seg('E', 'F', { dashed: true });
       b.right('B', 'A', 'C'); b.right('E', 'D', 'F');
@@ -96,7 +98,7 @@ export const MODELS: ModelDef[] = [
     solution: 'HT = EH · tan 30° = 40 · 0,577 ≈ 23,1 m ⇒ chiều cao = 23,1 + 1,6 ≈ 24,7 m.',
     prompt: 'Một tòa nhà cao tầng đứng bên phải khung hình trên mặt đường phẳng; bên trái là một người đứng cách xa tòa nhà nhìn lên đỉnh tòa nhà. Trời quang, góc chụp ngang, thấy toàn bộ tòa nhà từ chân đến nóc và người ở xa.',
     params: [
-      P('bx', 'Chân tòa nhà: vị trí ngang', 69.2, 2, 98, 'Tòa nhà'), P('gy', 'Mặt đất: vị trí dọc', 80, 20, 98, 'Tòa nhà'), P('bh', 'Chiều cao tòa nhà trên ảnh', 60.8, 5, 95, 'Tòa nhà'),
+      P('bx', 'Chân tòa nhà: vị trí ngang', 69.2, 2, 98, 'Tòa nhà'), P('gy', 'Người đứng: vị trí dọc', 80, 20, 98, 'Tòa nhà'), P('tilt', 'Độ nghiêng mặt đất (phải xuống +)', 0, -30, 30, 'Tòa nhà', '°', 0.5), P('bh', 'Chiều cao tòa nhà trên ảnh', 60.8, 5, 95, 'Tòa nhà'),
       P('px', 'Người đứng: vị trí ngang', 25, 2, 98, 'Người quan sát'), P('eyeH', 'Độ cao mắt trên ảnh', 17.5, 2, 60, 'Người quan sát'),
     ],
     choices: [],
@@ -106,7 +108,8 @@ export const MODELS: ModelDef[] = [
       const bx = (v.bx / 100) * w, px = (v.px / 100) * w, gy = (v.gy / 100) * h, eye = (v.eyeH / 100) * h;
       const top = Math.min((v.bh / 100) * h, h);
       const s = Math.sign(bx - px) || 1;
-      b.pt('P', px, gy); b.pt('E', px, gy - eye); b.pt('B', bx, gy); b.pt('H', bx, gy - eye); b.pt('T', bx, gy - Math.max(top, eye + 4));
+      const gd = (x: number) => gy + (x - px) * Math.tan(((v.tilt ?? 0) * Math.PI) / 180);
+      b.pt('P', px, gy); b.pt('E', px, gy - eye); b.pt('B', bx, gd(bx)); b.pt('H', bx, gd(bx) - eye); b.pt('T', bx, gd(bx) - Math.max(top, eye + 4));
       b.seg('P', 'E', { label: l.eye, side: -s as 1 | -1 }); b.seg('E', 'H', { dashed: true, label: l.dist, side: -s as 1 | -1 }); b.seg('E', 'T', { dashed: true });
       b.seg('H', 'T', { label: l.ht, red: true, side: s as 1 | -1 }); b.seg('H', 'B'); b.seg('P', 'B', { dashed: true });
       b.right('T', 'H', 'E');
@@ -123,7 +126,7 @@ export const MODELS: ModelDef[] = [
     solution: 'AC = AB · tan 35° ≈ 50 · 0,7 = 35 m.',
     prompt: 'Một khúc sông thẳng chảy ngang khung hình; bờ bên kia có một cây lớn ở giữa trái, bờ gần (phía dưới ảnh) là bãi cỏ phẳng. Trời quang, góc chụp từ bờ gần nhìn ngang sang bờ bên kia.',
     params: [
-      P('ax', 'Điểm A: vị trí ngang', 33.3, 2, 98, 'Bờ bên này'), P('ay', 'Điểm A: vị trí dọc', 77.5, 20, 98, 'Bờ bên này'), P('ab', 'Độ dài AB trên ảnh', 38.3, 3, 90, 'Bờ bên này'),
+      P('ax', 'Điểm A: vị trí ngang', 33.3, 2, 98, 'Bờ bên này'), P('ay', 'Điểm A: vị trí dọc', 77.5, 20, 98, 'Bờ bên này'), P('tilt', 'Độ nghiêng mặt đất (phải xuống +)', 0, -30, 30, 'Bờ bên này', '°', 0.5), P('ab', 'Độ dài AB trên ảnh', 38.3, 3, 90, 'Bờ bên này'),
       P('ac', 'Chiều rộng sông AC trên ảnh', 40, 3, 90, 'Bờ bên kia'),
     ],
     choices: [dirChoice('dir', 'Điểm B nằm', 'bên phải A', 'bên trái A')],
@@ -131,7 +134,8 @@ export const MODELS: ModelDef[] = [
     build(v, l, w, h) {
       const b = new B(w, h), d = v.dir ?? 1;
       const ax = (v.ax / 100) * w, ay = (v.ay / 100) * h;
-      b.pt('C', ax, ay - (v.ac / 100) * h); b.pt('A', ax, ay); b.pt('B', ax + d * (v.ab / 100) * w, ay);
+      const bxp = ax + d * (v.ab / 100) * w;
+      b.pt('C', ax, ay - (v.ac / 100) * h); b.pt('A', ax, ay); b.pt('B', bxp, ay + (bxp - ax) * Math.tan(((v.tilt ?? 0) * Math.PI) / 180));
       b.seg('A', 'C', { label: l.ac, red: true, side: -d as 1 | -1 }); b.seg('A', 'B', { label: l.ab, side: d as 1 | -1 }); b.seg('B', 'C', { dashed: true });
       b.right('C', 'A', 'B');
       b.angle('A', 'B', 'C', autoDeg(l.ang, b, 'A', 'B', 'C'));
@@ -147,7 +151,7 @@ export const MODELS: ModelDef[] = [
     solution: 'Định lí Pythagore: TW = √(5² − 1,5²) = √22,75 ≈ 4,77 m. cos α = 1,5/5 = 0,3 ⇒ α ≈ 72,5°.',
     prompt: 'Một bức tường gạch thẳng đứng ở bên phải khung hình và mặt sân phẳng; một chiếc thang gỗ dựa nghiêng vào tường, chân thang đặt trên sân cách tường một đoạn ngắn. Góc chụp ngang, thấy rõ chân thang, đỉnh thang và chân tường.',
     params: [
-      P('wx', 'Chân tường: vị trí ngang', 58.3, 2, 98, 'Bức tường'), P('gy', 'Mặt đất: vị trí dọc', 85, 20, 98, 'Bức tường'),
+      P('wx', 'Chân tường: vị trí ngang', 58.3, 2, 98, 'Bức tường'), P('gy', 'Chân tường: vị trí dọc', 85, 20, 98, 'Bức tường'), P('tilt', 'Độ nghiêng mặt đất (phải xuống +)', 0, -30, 30, 'Bức tường', '°', 0.5),
       P('foot', 'Chân thang cách tường', 12.5, 1, 60, 'Cái thang'), P('topH', 'Đỉnh thang cao trên ảnh', 52.5, 5, 95, 'Cái thang'),
     ],
     choices: [dirChoice('dir', 'Bức tường ở bên', 'phải', 'trái')],
@@ -155,7 +159,8 @@ export const MODELS: ModelDef[] = [
     build(v, l, w, h) {
       const b = new B(w, h), d = v.dir ?? 1;
       const wx = (v.wx / 100) * w, gy = (v.gy / 100) * h;
-      b.pt('F', wx - d * (v.foot / 100) * w, gy); b.pt('T', wx, gy - (v.topH / 100) * h); b.pt('W', wx, gy);
+      const fx = wx - d * (v.foot / 100) * w;
+      b.pt('F', fx, gy + (fx - wx) * Math.tan(((v.tilt ?? 0) * Math.PI) / 180)); b.pt('T', wx, gy - (v.topH / 100) * h); b.pt('W', wx, gy);
       b.seg('F', 'T', { label: l.len, side: -d as 1 | -1 }); b.seg('F', 'W', { label: l.foot, side: d as 1 | -1 }); b.seg('W', 'T', { label: l.tw, red: true, side: d as 1 | -1 });
       b.right('F', 'W', 'T');
       b.angle('W', 'F', 'T', autoDeg(l.ang, b, 'W', 'F', 'T'));
