@@ -46,7 +46,7 @@ const FORMAT_HELP: Record<QType, string> = {
   tn: 'type "tn": "stem" là câu hỏi; "options" đúng 4 phương án (không ghi A., B. ở đầu); "answer" là một chữ cái A, B, C hoặc D. Chỉ MỘT phương án đúng, ba phương án nhiễu hợp lý (lỗi sai thường gặp). Đáp án đúng đặt ở các vị trí khác nhau giữa các câu.',
   ds: 'type "ds": "stem" là đoạn dẫn hoặc tình huống chung; "statements" đúng 4 ý (không ghi a), b) ở đầu), mỗi ý có "text" và "correct" (true/false). Trộn ý đúng và ý sai, không để cả 4 ý cùng đúng hoặc cùng sai; mức độ các ý tăng dần.',
   tln: 'type "tln": "stem" là câu hỏi có đáp số duy nhất; "answer" là đáp số ngắn (một số hoặc một từ/cụm rất ngắn), "solution" là lời giải ngắn.',
-  tl: 'type "tl": "stem" là đề bài tự luận, nếu có nhiều ý thì mỗi ý a), b), c) xuống dòng riêng (dùng ký tự xuống dòng \\n); "solution" là hướng dẫn chấm đầy đủ lời giải từng ý và từng bước, mỗi bước ghi điểm trong ngoặc, ví dụ "(0,5 điểm)", tổng điểm các bước bằng điểm của câu.',
+  tl: 'type "tl" (TỰ LUẬN, KHÔNG phải trắc nghiệm): tuyệt đối KHÔNG có phương án A, B, C, D, "options" để mảng rỗng, "stem" là đề bài tự luận yêu cầu trình bày lời giải, nếu có nhiều ý thì mỗi ý a), b), c) xuống dòng riêng (dùng ký tự xuống dòng \\n); "solution" là hướng dẫn chấm đầy đủ lời giải từng ý và từng bước, mỗi bước ghi điểm trong ngoặc, ví dụ "(0,5 điểm)", tổng điểm các bước bằng điểm của câu.',
 };
 
 function buildPrompt(doc: ExamDoc, row: MatrixRow, wants: Want[], avoid: string[]): string {
@@ -216,8 +216,13 @@ export function normalizeQuestion(raw: unknown, rowId: string, points: Record<QT
   } else if (type === 'tln') {
     q.answer = str(r.answer);
     if (!q.answer) return null;
-  } else if (!q.solution) {
-    return null;
+  } else {
+    if (!q.solution) return null;
+    // Tự luận không có phương án: bỏ các dòng A. B. C. D. nếu AI lỡ chép vào đề
+    const lines = q.stem.split('\n');
+    const opt = lines.filter((x) => /^\s*[A-D][.)]\s+\S/.test(x));
+    if (opt.length >= 3) q.stem = lines.filter((x) => !opt.includes(x)).join('\n').trim();
+    if (!q.stem) return null;
   }
   const fig = str(r.figure);
   if (fig) {
@@ -241,28 +246,33 @@ export async function generateForRow(
   const asked = wants.filter((w) => w.count > 0);
   if (asked.length === 0) return { questions: [], missing: 0 };
   const avoid = doc.questions.filter((q) => q.rowId === row.id).map((q) => q.stem);
-  const prompt = buildPrompt(doc, row, asked, avoid);
-  let parsed: { questions?: unknown[] } | null = null;
-  for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
-    const text = await callGemini(prompt, signal);
-    try {
-      parsed = extractCleanJson(text);
-    } catch {
-      parsed = null;
-    }
-  }
-  if (!parsed || !Array.isArray(parsed.questions)) throw new AiError('AI trả về dữ liệu không đọc được. Bấm tạo lại.');
-  // Nhận đúng số câu theo từng ô, bỏ phần dư
+  // Mỗi loại câu một lượt gọi riêng: gọi chung nhiều loại thì AI hay chỉ trả về trắc nghiệm
   const quota = new Map(asked.map((w) => [`${w.type}:${w.level}`, w.count]));
   const questions: Question[] = [];
-  for (const raw of parsed.questions) {
-    const q = normalizeQuestion(raw, row.id, doc.config.points);
-    if (!q) continue;
-    const key = `${q.type}:${q.level}`;
-    const left = quota.get(key) ?? 0;
-    if (left <= 0) continue;
-    quota.set(key, left - 1);
-    questions.push(q);
+  const types = [...new Set(asked.map((w) => w.type))];
+  for (const type of types) {
+    const part = asked.filter((w) => w.type === type);
+    const prompt = buildPrompt(doc, row, part, [...avoid, ...questions.map((q) => q.stem)]);
+    let parsed: { questions?: unknown[] } | null = null;
+    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+      const text = await callGemini(prompt, signal);
+      try {
+        parsed = extractCleanJson(text);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (!parsed || !Array.isArray(parsed.questions)) throw new AiError('AI trả về dữ liệu không đọc được. Bấm tạo lại.');
+    // Nhận đúng số câu theo từng ô, bỏ phần dư
+    for (const raw of parsed.questions) {
+      const q = normalizeQuestion(raw, row.id, doc.config.points);
+      if (!q) continue;
+      const key = `${q.type}:${q.level}`;
+      const left = quota.get(key) ?? 0;
+      if (left <= 0) continue;
+      quota.set(key, left - 1);
+      questions.push(q);
+    }
   }
   const missing = [...quota.values()].reduce((a, b) => a + b, 0);
   return { questions, missing };
