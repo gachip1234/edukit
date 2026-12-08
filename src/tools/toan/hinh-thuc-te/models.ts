@@ -67,7 +67,7 @@ export const MODELS: ModelDef[] = [
     scene: 'cay-bong',
     problem: 'Một cọc cao 1,5 m có bóng dài 1,6 m. Cùng lúc đó cái cây có bóng dài 8 m. Tính chiều cao cái cây.',
     solution: '△ABC ∽ △DEF (g.g) ⇒ AB/DE = AC/DF ⇒ AB = 1,5 · 8 : 1,6 = 7,5 m.',
-    prompt: 'Một cái cây lớn đứng ở bên trái khung hình trên bãi cỏ bằng phẳng, nắng chiều tạo bóng cây đổ dài sang bên phải trên mặt đất; ở giữa ảnh có một cọc tiêu thẳng đứng sơn đỏ trắng cao khoảng 1,5 m cũng đổ bóng ngắn hơn sang phải. Góc chụp ngang, nhìn từ xa, toàn cảnh thấy rõ gốc, ngọn cây và đầu bóng.',
+    prompt: 'Cảnh nhìn chính diện từ bên hông: mặt đất là một dải cỏ phẳng nằm ngang hoàn toàn, mép trên dải cỏ là đường thẳng ngang. Gốc một cái cây lớn ở bên trái và chân một cọc tiêu thẳng đứng sơn đỏ trắng cao khoảng 1,5 m ở giữa ảnh đều chạm đúng cùng một đường nằm ngang đó, nghĩa là gốc cây và chân cọc ở cùng độ cao trên ảnh. Nắng chiều tạo bóng cây và bóng cọc là các vệt dài nằm sát đường ngang đó, đổ sang bên phải. Thấy rõ gốc, ngọn cây, ngọn cọc và đầu hai bóng; nền trời quang, không có đồi dốc hay đường cong.',
     params: [
       P('gx', 'Gốc cây: vị trí ngang', 27.5, 2, 98, 'Cái cây'), P('gy', 'Gốc cây: vị trí dọc', 80, 20, 98, 'Cái cây'), P('tilt', 'Độ nghiêng mặt đất (phải xuống +)', 0, -30, 30, 'Cái cây', '°', 0.5),
       P('treeH', 'Chiều cao cây trên ảnh', 63.75, 5, 95, 'Cái cây'), P('shadowL', 'Độ dài bóng cây', 41.7, 3, 90, 'Cái cây'),
