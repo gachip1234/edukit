@@ -14,6 +14,8 @@ export type Background = { kind: 'builtin'; id: SceneId } | { kind: 'image'; src
 export interface Style { lineWidth: number; labelSize: number; ink: string; showDots: boolean }
 
 export interface Doc {
+  /** Mô hình tham số đang gắn với hình (nếu có); hình của mô hình được dựng lại từ các thanh trượt */
+  model?: { id: string; values: Record<string, number>; labels: Record<string, string> };
   bg: Background;
   w: number;
   h: number;
@@ -38,6 +40,7 @@ export const defaultStyle = (): Style => ({ lineWidth: 5, labelSize: 38, ink: IN
 export const newId = (p: string) => `${p}${Math.random().toString(36).slice(2, 8)}`;
 
 export const emptyDoc = (): Doc => ({
+  model: undefined,
   bg: { kind: 'builtin', id: 'trong' },
   w: BASE_W,
   h: BASE_H,

@@ -9,7 +9,7 @@ import { ImageAiError, generateScene, loadImageFile } from './imageAi';
 import { type Doc, type Pt, FONT, RED, buildShapes, emptyDoc, histReducer, initHist, newId, nextName, removePoint } from './model';
 import { parseDoc, serializeDoc } from './projectFile';
 import { SCENE_LIST } from './scenes';
-import { TEMPLATES, applyTemplate, type Template } from './templates';
+import { MODELS, MODEL_MAP, defaultState, detachModel, isModelId, startModel, withModel, type ModelDef, type ModelState } from './models';
 
 type Tool = 'select' | 'point' | 'seg' | 'right' | 'angle' | 'text';
 type Sel = { kind: 'pt' | 'seg' | 'right' | 'angle' | 'text' | 'fill'; id: string } | null;
@@ -36,8 +36,8 @@ function loadInitial(): Doc {
     /* dùng bản trống */
   }
   const d = emptyDoc();
-  const t = TEMPLATES[0];
-  return { ...d, bg: { kind: 'builtin', id: t.scene }, ...applyTemplate(t, d.w, d.h) };
+  const t = MODELS[0];
+  return startModel({ ...d, bg: { kind: 'builtin', id: t.scene } }, t);
 }
 
 const HinhThucTeApp: React.FC = () => {
@@ -46,8 +46,9 @@ const HinhThucTeApp: React.FC = () => {
   const [tool, setTool] = useState<Tool>('select');
   const [pending, setPending] = useState<string[]>([]);
   const [sel, setSel] = useState<Sel>(null);
-  const [tpl, setTpl] = useState<Template | null>(TEMPLATES[0]);
-  const [scenePrompt, setScenePrompt] = useState(TEMPLATES[0].prompt);
+  const [scenePrompt, setScenePrompt] = useState(() => (doc.model ? MODEL_MAP[doc.model.id].prompt : MODELS[0].prompt));
+  const sliding = useRef(false);
+  const mdef = doc.model ? MODEL_MAP[doc.model.id] : null;
   const [apiKey, setApiKey] = useState(readApiKey);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -149,6 +150,7 @@ const HinhThucTeApp: React.FC = () => {
     e.stopPropagation();
     if (tool === 'select' || tool === 'point' || tool === 'text') {
       setSel({ kind: 'pt', id: p.id });
+      if (isModelId(p.id)) return; // điểm của mô hình chỉ chỉnh bằng thanh trượt
       dispatch({ type: 'begin' });
       drag.current = { kind: 'pt', id: p.id, moved: false };
       svgRef.current?.setPointerCapture(e.pointerId);
@@ -174,6 +176,7 @@ const HinhThucTeApp: React.FC = () => {
   const onTextDown = (e: React.PointerEvent, id: string) => {
     e.stopPropagation();
     setSel({ kind: 'text', id });
+    if (isModelId(id)) return;
     dispatch({ type: 'begin' });
     drag.current = { kind: 'text', id, moved: false };
     svgRef.current?.setPointerCapture(e.pointerId);
@@ -196,27 +199,41 @@ const HinhThucTeApp: React.FC = () => {
 
   // ---------- Nền, mẫu, AI ----------
   const pickScene = (id: (typeof SCENE_LIST)[number]['id']) => {
-    set((d) => ({ ...d, bg: { kind: 'builtin', id }, w: 1200, h: 800 }));
+    set((d) => refit({ ...d, bg: { kind: 'builtin', id }, w: 1200, h: 800 }));
   };
 
-  const pickTemplate = (t: Template) => {
-    setTpl(t);
+  const refit = (d: Doc) => (d.model ? withModel(d, d.model) : d);
+
+  const pickModel = (t: ModelDef) => {
     setScenePrompt(t.prompt);
     clearTransient();
     setTool('select');
     set((d) => {
       const builtin = d.bg.kind === 'builtin';
-      const w = builtin ? 1200 : d.w, h = builtin ? 800 : d.h;
-      return { ...d, bg: builtin ? { kind: 'builtin', id: t.scene } : d.bg, w, h, ...applyTemplate(t, w, h) };
+      return startModel({ ...d, bg: builtin ? { kind: 'builtin', id: t.scene } : d.bg, w: builtin ? 1200 : d.w, h: builtin ? 800 : d.h }, t);
     });
+  };
+
+  const setModel = (fn: (m: ModelState) => ModelState) => {
+    const apply = (d: Doc) => (d.model ? withModel(d, fn(d.model)) : d);
+    if (sliding.current) dispatch({ type: 'live', fn: apply });
+    else set(apply);
+  };
+  const startSlide = () => {
+    if (sliding.current) return;
+    sliding.current = true;
+    dispatch({ type: 'begin' });
+  };
+  const endSlide = () => {
+    sliding.current = false;
   };
 
   const onUpload = async (f: File | undefined) => {
     if (!f) return;
     try {
       const { src, w, h } = await loadImageFile(f);
-      set((d) => ({ ...d, bg: { kind: 'image', src }, w, h }));
-      notify('Đã đặt ảnh làm nền. Kéo các điểm cho khớp với vật trong ảnh.');
+      set((d) => refit({ ...d, bg: { kind: 'image', src }, w, h }));
+      notify('Đã đặt ảnh làm nền. Dùng các thanh trượt để chỉnh mô hình cho khớp với vật trong ảnh.');
     } catch (e) {
       notify((e as Error).message, true);
     }
@@ -231,8 +248,8 @@ const HinhThucTeApp: React.FC = () => {
     setBusy(true);
     try {
       const { src, w, h } = await generateScene(scenePrompt, ctrl.signal);
-      set((d) => ({ ...d, bg: { kind: 'image', src }, w, h, pts: d.pts.map((p) => ({ ...p, x: (p.x / d.w) * w, y: (p.y / d.h) * h })), texts: d.texts.map((t) => ({ ...t, x: (t.x / d.w) * w, y: (t.y / d.h) * h })) }));
-      notify('Đã tạo ảnh. Kéo các điểm cho khớp với vật trong ảnh.');
+      set((d) => refit({ ...d, bg: { kind: 'image', src }, w, h, pts: d.pts.map((p) => ({ ...p, x: (p.x / d.w) * w, y: (p.y / d.h) * h })), texts: d.texts.map((t) => ({ ...t, x: (t.x / d.w) * w, y: (t.y / d.h) * h })) }));
+      notify('Đã tạo ảnh. Dùng các thanh trượt ở mục 3 để chỉnh mô hình cho khớp với vật trong ảnh.');
     } catch (e) {
       if (!ctrl.signal.aborted) notify(e instanceof ImageAiError ? e.message : 'Không tạo được ảnh, thử lại sau.', true);
     } finally {
@@ -249,7 +266,6 @@ const HinhThucTeApp: React.FC = () => {
     try {
       dispatch({ type: 'reset', doc: parseDoc(await f.text()) });
       clearTransient();
-      setTpl(null);
       notify('Đã mở tệp.');
     } catch (e) {
       notify((e as Error).message, true);
@@ -403,24 +419,65 @@ const HinhThucTeApp: React.FC = () => {
           </section>
 
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-bold text-slate-900">2. Mẫu bài toán thực tế</h2>
+            <h2 className="text-sm font-bold text-slate-900">2. Mô hình hình học chuẩn</h2>
             <div className="flex flex-col gap-1.5">
-              {TEMPLATES.map((t) => (
-                <button key={t.id} type="button" aria-pressed={tpl?.id === t.id} onClick={() => pickTemplate(t)} className={`text-left px-3 py-2 rounded-lg border text-sm font-semibold ${tpl?.id === t.id ? 'bg-blue-50 border-blue-500 text-blue-900' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'}`}>
+              {MODELS.map((t) => (
+                <button key={t.id} type="button" aria-pressed={mdef?.id === t.id} onClick={() => pickModel(t)} className={`text-left px-3 py-2 rounded-lg border text-sm font-semibold ${mdef?.id === t.id ? 'bg-blue-50 border-blue-500 text-blue-900' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'}`}>
                   {t.name}
                 </button>
               ))}
             </div>
-            {tpl && (
+            {mdef && (
               <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-sm text-slate-800 flex flex-col gap-1.5">
-                <p><b>Đề gợi ý:</b> {tpl.problem}</p>
-                <p><b>Lời giải:</b> {tpl.solution}</p>
+                <p><b>Đề gợi ý:</b> {mdef.problem}</p>
+                <p><b>Lời giải:</b> {mdef.solution}</p>
               </div>
             )}
           </section>
 
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-bold text-slate-900">3. Chỉnh mô hình toán</h2>
+            <h2 className="text-sm font-bold text-slate-900">3. Chỉnh mô hình cho khớp ảnh</h2>
+            {doc.model && mdef ? (
+              <div className="flex flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50/50 p-2.5">
+                {[...new Set(mdef.params.map((x) => x.group))].map((g) => (
+                  <div key={g} className="flex flex-col gap-1.5">
+                    <h3 className="text-xs font-bold text-blue-900">{g}</h3>
+                    {mdef.params.filter((x) => x.group === g).map((x) => {
+                      const val = doc.model!.values[x.id];
+                      return (
+                        <label key={x.id} className="text-xs font-semibold text-slate-700 flex flex-col gap-0.5">
+                          <span className="flex justify-between gap-2"><span>{x.label}</span><span className="tabular-nums text-blue-800">{Math.round(val * 10) / 10}{x.unit}</span></span>
+                          <input type="range" min={x.min} max={x.max} step={x.step} value={val} aria-label={x.label} onPointerDown={startSlide} onPointerUp={endSlide} onBlur={endSlide} onChange={(e) => setModel((m) => ({ ...m, values: { ...m.values, [x.id]: Number(e.target.value) } }))} className="w-full h-6" />
+                        </label>
+                      );
+                    })}
+                  </div>
+                ))}
+                {mdef.choices.map((c) => (
+                  <div key={c.id} className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                    <span>{c.label}</span>
+                    {c.options.map((o) => (
+                      <button key={o.v} type="button" aria-pressed={doc.model!.values[c.id] === o.v} onClick={() => setModel((m) => ({ ...m, values: { ...m.values, [c.id]: o.v } }))} className={`${chip} ${doc.model!.values[c.id] === o.v ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-700'}`}>{o.label}</button>
+                    ))}
+                  </div>
+                ))}
+                <div className="grid grid-cols-2 gap-2">
+                  {mdef.labels.map((l) => (
+                    <label key={l.id} className="text-xs font-semibold text-slate-700">
+                      {l.label}
+                      <input value={doc.model!.labels[l.id] ?? ''} maxLength={40} onChange={(e) => setModel((m) => ({ ...m, labels: { ...m.labels, [l.id]: e.target.value } }))} className={`${inputCls} mt-0.5 w-full font-normal`} />
+                    </label>
+                  ))}
+                </div>
+                <div className="flex gap-2 flex-wrap">
+                  <button type="button" onClick={() => set((d) => (d.model ? withModel(d, defaultState(MODEL_MAP[d.model.id])) : d))} className={iconButton}>Về mặc định</button>
+                  <button type="button" onClick={() => set(detachModel)} className={iconButton} title="Giữ nguyên hình, sau đó kéo từng điểm bằng tay">Chỉnh tay từng điểm</button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">Đang chỉnh tay. Chọn một mô hình ở mục 2 để dùng thanh trượt.</p>
+            )}
+            <h3 className="text-xs font-bold text-slate-600 mt-1">Nét vẽ</h3>
             <div className="grid grid-cols-2 gap-2">
               <label className="text-xs font-semibold text-slate-600">
                 Độ dày nét
@@ -432,7 +489,7 @@ const HinhThucTeApp: React.FC = () => {
               </label>
             </div>
 
-            <List title="Điểm" empty="Chưa có điểm. Chọn công cụ Điểm rồi bấm lên ảnh.">
+            <List title="Điểm (tên, ẩn tên)" empty="Chưa có điểm. Chọn công cụ Điểm rồi bấm lên ảnh.">
               {doc.pts.map((p) => (
                 <Row key={p.id} on={selected('pt', p.id)} onSelect={() => setSel({ kind: 'pt', id: p.id })} onDelete={() => { set((d) => removePoint(d, p.id)); setSel(null); }}>
                   <input value={p.name} maxLength={12} aria-label="Tên điểm" onChange={(e) => set((d) => ({ ...d, pts: d.pts.map((q) => (q.id === p.id ? { ...q, name: e.target.value } : q)) }))} className={`${inputCls} w-16`} />
