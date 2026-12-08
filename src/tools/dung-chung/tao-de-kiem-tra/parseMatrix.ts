@@ -168,6 +168,9 @@ export function parseGrid(input: Grid): ParseResult {
   /** Các lần xuất hiện của mã câu: mỗi câu (loại + số thứ tự) chỉ tính một lần trong toàn ma trận */
   const occ = new Map<string, { row: number; type: QType; level: Level }>();
   const items = new Set<string>();
+  /** Điểm ghi trong ô, chia đều cho các ý của ô: khóa = mã ý đầy đủ (tl1a) */
+  const itemPts = new Map<string, number>();
+  let allPts = true;
   const LV: Record<Level, number> = { biet: 0, hieu: 1, vd: 2 };
   let topic = '';
   let unit = '';
@@ -191,6 +194,11 @@ export function parseGrid(input: Grid): ParseResult {
       if (codes.length) {
         fromCodes = true;
         coded = true;
+        const pm = r[col].match(/\((\d+(?:[.,]\d+)?)\s*đ\)/);
+        const here: string[] = [];
+        for (const m of fold(r[col]).matchAll(CODE_RE)) for (const n of m[2].matchAll(/\d+\s*[a-z]?/g)) here.push(`${m[1]}${n[0].replace(/\s+/g, '')}`);
+        if (pm && here.length) for (const k of here) itemPts.set(k, (itemPts.get(k) ?? 0) + parseFloat(pm[1].replace(',', '.')) / here.length);
+        else allPts = false;
         for (const m of fold(r[col]).matchAll(CODE_RE)) for (const n of m[2].matchAll(/\d+\s*[a-z]?/g)) items.add(`${m[1]}${n[0].replace(/\s+/g, '')}`);
         for (const c of codes) {
           const k = `${c.type}${c.num}`;
@@ -214,10 +222,31 @@ export function parseGrid(input: Grid): ParseResult {
   }
 
   // Mỗi câu tính một lần, ghi vào hàng xuất hiện đầu tiên và mức cao nhất của các ý
-  for (const { row, type, level } of occ.values()) {
+  const baiPts = new Map<string, number>();
+  for (const [k, v] of itemPts) {
+    const bai = k.replace(/[a-z]+$/, '');
+    baiPts.set(bai, (baiPts.get(bai) ?? 0) + v);
+  }
+  const cellPts = new Map<string, { row: number; key: string; sum: number; ok: boolean }>();
+  for (const [bai, { row, type, level }] of occ) {
     const key = cellKey(type, level);
     rows[row].cells[key] = (rows[row].cells[key] ?? 0) + 1;
+    const id = `${row}|${key}`;
+    const cur = cellPts.get(id) ?? { row, key, sum: 0, ok: true };
+    const p = baiPts.get(bai);
+    if (p === undefined) cur.ok = false;
+    else cur.sum += p;
+    cellPts.set(id, cur);
   }
+  let pointsFound = false;
+  if (allPts && itemPts.size) {
+    for (const c of cellPts.values()) {
+      if (!c.ok) continue;
+      (rows[c.row].cellPoints ??= {})[c.key] = Math.round(c.sum * 100) / 100;
+      pointsFound = true;
+    }
+  }
+  if (pointsFound) notes.push(`Đã lấy điểm từng câu theo ma trận (tổng ${String(Math.round([...baiPts.values()].reduce((a, b) => a + b, 0) * 100) / 100).replace('.', ',')} điểm cho các câu tính điểm ghi trong ô).`);
 
   if (fromCodes && items.size > occ.size) notes.push(`Ma trận ghi ${items.size} ý (TL 1a, 1b…); các ý của cùng một bài được gộp thành ${occ.size} câu theo số thứ tự câu.`);
   if (fromCodes && items.size <= occ.size) notes.push('Số câu được đếm theo mã câu (TN1, TL2a…); các ý a, b của cùng một câu chỉ tính là một câu.');

@@ -6,6 +6,7 @@ import {
   LEVELS,
   QTYPES,
   levelLabel,
+  perQuestionPoints,
   newId,
   typeLabel,
   type ExamDoc,
@@ -39,7 +40,7 @@ const FORMAT_HELP: Record<QType, string> = {
 function buildPrompt(doc: ExamDoc, row: MatrixRow, wants: Want[], avoid: string[]): string {
   const { meta, config } = doc;
   const list = wants
-    .map((w) => `- ${w.count} câu ${typeLabel(w.type).toLowerCase()}, mức ${levelLabel(w.level)} (mỗi câu ${String(config.points[w.type]).replace('.', ',')} điểm)`)
+    .map((w) => `- ${w.count} câu ${typeLabel(w.type).toLowerCase()}, mức ${levelLabel(w.level)} (mỗi câu ${String(perQuestionPoints(row, w.type, w.level, config)).replace('.', ',')} điểm)`)
     .join('\n');
   const types = [...new Set(wants.map((w) => w.type))];
   const levels = [...new Set(wants.map((w) => w.level))];
@@ -80,6 +81,16 @@ QUY TẮC
 ${FIGURE_HELP}
 - Không lặp ý giữa các câu${avoid.length ? ', và không trùng với các câu đã có sau đây:\n' + avoid.map((s) => `  + ${s.slice(0, 140)}`).join('\n') : '.'}
 - Trả về JSON đúng dạng {"questions":[{"type","level","stem","options","answer","statements","solution","figure"}]}. "level" là một trong "biet", "hieu", "vd". Trường không dùng thì để mảng rỗng hoặc chuỗi rỗng.`;
+}
+
+function missingFigurePrompt(q: Question): string {
+  return `Câu hỏi dưới đây nhắc tới hình hoặc biểu đồ nhưng chưa có hình. Hãy viết chuỗi JSON mô tả hình phù hợp, đúng với mọi số liệu trong đề (biểu đồ thống kê dùng "chart", hình hình học dùng điểm/đoạn như mẫu; các góc và độ dài dựng bằng {"from":...,"angle":...,"dist":...}).
+
+ĐỀ: ${q.stem}
+
+${FIGURE_HELP}
+
+Trả về JSON {"figure": "<chuỗi JSON mô tả hình>"}.`;
 }
 
 function repairPrompt(q: Question, problems: string[]): string {
@@ -277,6 +288,7 @@ export async function generateForRow(
     // Nhận đúng số câu theo từng ô, bỏ phần dư
     for (const raw of parsed.questions) {
       const q = normalizeQuestion(raw, row.id, doc.config.points);
+      if (q) q.points = perQuestionPoints(row, q.type, q.level, doc.config);
       if (!q) continue;
       const key = `${q.type}:${q.level}`;
       const left = quota.get(key) ?? 0;
@@ -299,6 +311,20 @@ export async function generateForRow(
       }
     } catch {
       /* giữ mô tả cũ: lúc vẽ sẽ báo lỗi để giáo viên sửa tay */
+    }
+  }
+  // Đề nhắc tới hình/biểu đồ mà AI quên kèm: nhờ AI vẽ bổ sung một lần
+  for (const q of questions) {
+    if (q.figure || signal?.aborted || !/biểu đồ|hình vẽ|hình bên|hình dưới|như hình|trong hình|cho hình/i.test(q.stem)) continue;
+    try {
+      const text = await callGemini(missingFigurePrompt(q), signal, { type: 'OBJECT', properties: { figure: { type: 'STRING' } }, required: ['figure'] });
+      const fixed = (extractCleanJson(text) as { figure?: unknown })?.figure;
+      if (typeof fixed === 'string' && fixed.trim()) {
+        const v = JSON.parse(fixed);
+        if (typeof v === 'object' && v !== null && !Array.isArray(v)) q.figure = { spec: JSON.stringify(v, null, 2), widthCm: typeof v.scene === 'string' ? SCENE_WIDTH_CM : DEFAULT_FIGURE_WIDTH_CM };
+      }
+    } catch {
+      /* không có hình thì giáo viên thêm tay */
     }
   }
   const missing = [...quota.values()].reduce((a, b) => a + b, 0);

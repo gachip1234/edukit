@@ -9,6 +9,7 @@ import {
   formatPoints,
   matrixLevelCount,
   matrixTypeCount,
+  typePoints,
   orderedQuestions,
   plannedPoints,
   rowTotal,
@@ -293,7 +294,7 @@ function matrixBlocks(doc: ExamDoc): Block[] {
   const pts = plannedPoints(doc.rows, doc.config);
   rows.push([
     cell('Số điểm', { b: true, span: 2 }),
-    ...types.map((t) => cell(formatPoints(matrixTypeCount(doc.rows, t.id) * doc.config.points[t.id]), { b: true, span: 3, align: 'center' })),
+    ...types.map((t) => cell(formatPoints(typePoints(doc.rows, t.id, doc.config)), { b: true, span: 3, align: 'center' })),
     cell(formatPoints(pts), { b: true, align: 'center' }),
   ]);
   const totalQ = Math.max(1, sumTotal);

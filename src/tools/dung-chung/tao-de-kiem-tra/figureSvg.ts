@@ -362,6 +362,9 @@ function geometry(spec: Record<string, unknown>): SvgImage {
 
   // Nhãn điểm: đặt ngược hướng các cạnh đi ra từ điểm, để không đè lên nét vẽ
   const hide = new Set(list('hide_labels').map(String));
+  // Điểm phụ để dựng hình (chữ thường như x, y; hoặc A1, B2 không nằm trong đa giác nào) không chấm, không ghi nhãn
+  const inPoly = new Set(list('polygons').flatMap((p) => (Array.isArray(p) ? p.map(String) : [])));
+  for (const name of P.keys()) if (/^[a-z]/.test(name) || (/^[A-Z]\d+$/.test(name) && !inPoly.has(name))) hide.add(name);
   for (const [name, p] of P) {
     const [x, y] = T(p);
     if (hide.has(name)) continue; // điểm ẩn nhãn chỉ là điểm dựng hình, không chấm
