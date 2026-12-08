@@ -29,8 +29,19 @@ function typeOf(h: string): QType | null {
   if (/dung\s*[-–/]?\s*sai/.test(h)) return 'ds';
   if (/tra loi ngan/.test(h)) return 'tln';
   if (/tu luan|\btl\b/.test(h)) return 'tl';
-  if (/trac nghiem/.test(h)) return 'tn';
+  if (/trac nghiem/.test(h) || /\btn\b/.test(h)) return 'tn';
   return null;
+}
+
+/** Ô ghi mã câu như "1 (TN1)", "1 (TL1a)", "(ĐS2)", "(TLN3)": đếm số câu theo loại từ các mã đó */
+const CODE_RE = /\b(tln|tn|tl|ds|dung sai)\s*\d+[a-z]?\b/g;
+function codesOf(cell: string): Partial<Record<QType, number>> {
+  const out: Partial<Record<QType, number>> = {};
+  for (const m of fold(cell).matchAll(CODE_RE)) {
+    const t: QType = m[1] === 'tn' ? 'tn' : m[1] === 'tl' ? 'tl' : m[1] === 'tln' ? 'tln' : 'ds';
+    out[t] = (out[t] ?? 0) + 1;
+  }
+  return out;
 }
 
 function levelOf(h: string): Level | null {
@@ -124,10 +135,10 @@ export function parseGrid(input: Grid): ParseResult {
   }
   if (countCols.length === 0) return { rows: [], notes: ['Không có cột nào mang tiêu đề Biết / Hiểu / Vận dụng.'] };
 
+  // Cột không ghi loại câu ở tiêu đề (như bảng đặc tả): lấy loại từ mã câu trong từng ô, ví dụ (TN1), (TL2a)
   const untyped = countCols.filter((c) => !c.type);
-  if (untyped.length > 0) {
-    notes.push('Không thấy tên loại câu hỏi trên một số cột, tạm tính là trắc nghiệm nhiều lựa chọn. Sửa lại trên bảng nếu khác.');
-  }
+  let guessedDefault = false;
+  let fromCodes = false;
 
   // Cột chữ: chủ đề, đơn vị kiến thức, yêu cầu cần đạt
   const only = textCols.filter((t) => !/^(tt|stt|so tt)$/.test(t.text) && t.col < Math.min(...countCols.map((c) => c.col)) + 1);
@@ -164,9 +175,19 @@ export function parseGrid(input: Grid): ParseResult {
     if (unitCell) unit = unitCell;
     const cells: Record<string, number> = {};
     for (const { col, type, level } of countCols) {
+      if (!type) {
+        const codes = codesOf(r[col]);
+        const entries = Object.entries(codes) as [QType, number][];
+        if (entries.length) {
+          fromCodes = true;
+          for (const [t, n] of entries) cells[cellKey(t, level)] = (cells[cellKey(t, level)] ?? 0) + n;
+          continue;
+        }
+      }
       const m = r[col].match(/\d+/);
       const n = m ? parseInt(m[0], 10) : 0;
       if (n > 0 && n < 100) {
+        if (!type) guessedDefault = true;
         const key = cellKey(type ?? 'tn', level);
         cells[key] = (cells[key] ?? 0) + n;
       }
@@ -176,8 +197,12 @@ export function parseGrid(input: Grid): ParseResult {
     rows.push({ id: newId('r'), topic, unit: unitCell || unit, spec: specCell, cells });
   }
 
+  if (untyped.length > 0 && fromCodes) notes.push('Loại câu hỏi được nhận từ mã câu trong ô (TN…, TL…).');
+  if (guessedDefault) notes.push('Có ô không ghi loại câu, tạm tính là trắc nghiệm nhiều lựa chọn. Sửa lại trên bảng nếu khác.');
+  if (grid.slice(0, firstData).some((r) => r.some((c) => /\bvan dung cao\b/.test(fold(c))))) notes.push('Mức "Vận dụng cao" được gộp vào "Vận dụng".');
   notes.unshift(
-    `Nhận ${rows.length} hàng nội dung và ${countCols.length} cột số câu (${[...new Set(countCols.map((c) => c.type ?? 'tn'))]
+    `Nhận ${rows.length} hàng nội dung và ${countCols.length} cột số câu (${[...new Set(rows.flatMap((r) => Object.keys(r.cells).map((k) => k.split(':')[0] as QType)))]
+      .sort((a, b) => QTYPES.findIndex((q) => q.id === a) - QTYPES.findIndex((q) => q.id === b))
       .map((t) => QTYPES.find((q) => q.id === t)!.short)
       .join(', ')}).`,
   );
@@ -283,7 +308,7 @@ export function bestTable(tables: Grid[]): Grid | null {
   let score = 0;
   for (const t of tables) {
     const text = fold(t.slice(0, 5).map((r) => r.join(' ')).join(' '));
-    const keywords = (text.match(/biet|hieu|van dung|nhieu lua chon|dung.?sai|tra loi ngan|tu luan|tnkq/g) ?? []).length;
+    const keywords = (text.match(/biet|hieu|van dung|nhieu lua chon|dung.?sai|tra loi ngan|tu luan|tnkq|\btn\b|\btl\b/g) ?? []).length;
     const nums = t.flat().filter((c) => /^\d{1,2}$/.test(clean(c))).length;
     const s = keywords * 5 + Math.min(nums, 40);
     if (keywords >= 2 && s > score) {
@@ -292,6 +317,45 @@ export function bestTable(tables: Grid[]): Grid | null {
     }
   }
   return best;
+}
+
+/**
+ * Chọn bảng ma trận trong tệp Word và bổ sung "yêu cầu cần đạt" từ bảng đặc tả (nếu có)
+ * bằng cách ghép theo tên đơn vị kiến thức.
+ */
+export function parseDocxTables(tables: Grid[]): ParseResult {
+  const table = bestTable(tables);
+  if (!table) return { rows: [], notes: ['Không thấy bảng ma trận trong tệp Word này.'] };
+  const result = parseGrid(table);
+  if (result.rows.length === 0 || result.rows.every((r) => r.spec)) return result;
+  const norm = (t: string) => fold(t).replace(/[^a-z0-9]+/g, ' ').trim();
+  const specs = new Map<string, string>();
+  for (const t of tables) {
+    if (t === table || t.length < 3) continue;
+    const text = fold(t.slice(0, 4).map((r) => r.join(' ')).join(' '));
+    if (!/muc do danh gia|yeu cau can dat/.test(text)) continue;
+    // cột "Nội dung/Đơn vị kiến thức" và cột mô tả mức độ đánh giá
+    const head = t.slice(0, 3).map((r) => r.map(fold));
+    const find = (re: RegExp) => {
+      for (let c = 0; c < (t[0]?.length ?? 0); c++) if (head.some((r) => re.test(r[c] ?? ''))) return c;
+      return -1;
+    };
+    const unitC = find(/don vi kien thuc|noi dung/);
+    const specC = find(/muc do danh gia|yeu cau can dat/);
+    if (unitC < 0 || specC < 0 || unitC === specC) continue;
+    for (const r of t) if (r[unitC] && r[specC] && !/muc do danh gia/.test(fold(r[specC]))) specs.set(norm(r[unitC]), r[specC]);
+  }
+  let filled = 0;
+  for (const row of result.rows) {
+    if (row.spec) continue;
+    const sp = specs.get(norm(row.unit));
+    if (sp) {
+      row.spec = sp;
+      filled++;
+    }
+  }
+  if (filled) result.notes.push(`Đã lấy yêu cầu cần đạt cho ${filled} hàng từ bảng đặc tả trong tệp.`);
+  return result;
 }
 
 /** Tìm thông tin đề (môn, lớp, thời gian, tên kỳ thi…) trong văn bản định hướng */
