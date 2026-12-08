@@ -40,6 +40,7 @@ export function parseDoc(text: string): Doc {
   d.angles = arr(r.angles, 100).flatMap((s) => (tri(s) ? [{ id: str((s as { id: unknown }).id, 40, Math.random().toString(36).slice(2)), a: (s as { a: string }).a, v: (s as { v: string }).v, b: (s as { b: string }).b, label: str((s as { label: unknown }).label, 20) }] : []));
   d.texts = arr(r.texts, 100).flatMap((t) => (isRec(t) ? [{ id: str(t.id, 40, Math.random().toString(36).slice(2)), x: num(t.x, -2000, 6000, 0), y: num(t.y, -2000, 6000, 0), text: str(t.text, 80), color: col(t.color) }] : []));
   d.fills = arr(r.fills, 50).flatMap((f) => (isRec(f) && Array.isArray(f.pts) && f.pts.length >= 3 && f.pts.every(ok) ? [{ id: str(f.id, 40, Math.random().toString(36).slice(2)), pts: f.pts.slice(0, 12) as string[], color: col(f.color) ?? '#1d4ed8' }] : []));
+  d.circles = arr(r.circles, 50).flatMap((c) => (isRec(c) && ok(c.c) && ok(c.p) ? [{ id: str(c.id, 40, Math.random().toString(36).slice(2)), c: c.c as string, p: c.p as string, k: typeof c.k === 'number' ? num(c.k, 0.05, 20, 1) : undefined, half: c.half === 'top' || c.half === 'bottom' ? c.half : undefined, dashed: c.dashed === true, color: col(c.color) }] : []));
   if (isRec(r.style)) d.style = { ...defaultStyle(), lineWidth: num(r.style.lineWidth, 1, 20, 5), labelSize: num(r.style.labelSize, 12, 120, 38), showDots: r.style.showDots !== false };
   // Mô hình tham số: kiểm tra giá trị rồi dựng lại phần hình của mô hình từ các thanh trượt
   if (isRec(r.model) && typeof r.model.id === 'string' && MODEL_MAP[r.model.id]) {

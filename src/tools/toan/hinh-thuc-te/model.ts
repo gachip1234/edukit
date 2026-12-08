@@ -7,6 +7,8 @@ export interface Seg { id: string; a: string; b: string; dashed?: boolean; color
 export interface RightMark { id: string; a: string; v: string; b: string }
 export interface AngleMark { id: string; a: string; v: string; b: string; label: string }
 export interface TextItem { id: string; x: number; y: number; text: string; color?: string }
+/** Đường tròn/elip: tâm c, điểm p trên đường (bán kính ngang = |cp|), k = tỉ lệ bán kính dọc/ngang, half = chỉ vẽ nửa trên/dưới */
+export interface Circ { id: string; c: string; p: string; k?: number; half?: 'top' | 'bottom'; dashed?: boolean; color?: string }
 export interface Fill { id: string; pts: string[]; color: string }
 
 export type Background = { kind: 'builtin'; id: SceneId } | { kind: 'image'; src: string };
@@ -25,6 +27,7 @@ export interface Doc {
   angles: AngleMark[];
   texts: TextItem[];
   fills: Fill[];
+  circles: Circ[];
   style: Style;
 }
 
@@ -50,6 +53,7 @@ export const emptyDoc = (): Doc => ({
   angles: [],
   texts: [],
   fills: [],
+  circles: [],
   style: defaultStyle(),
 });
 
@@ -72,6 +76,7 @@ export function removePoint(d: Doc, id: string): Doc {
     rights: d.rights.filter((r) => r.a !== id && r.v !== id && r.b !== id),
     angles: d.angles.filter((r) => r.a !== id && r.v !== id && r.b !== id),
     fills: d.fills.filter((f) => !f.pts.includes(id)),
+    circles: d.circles.filter((c) => c.c !== id && c.p !== id),
   };
 }
 
@@ -104,7 +109,7 @@ export function histReducer(h: Hist, a: HistAction): Hist {
 export type Shape =
   | { k: 'fill'; d: string; color: string }
   | { k: 'line'; x1: number; y1: number; x2: number; y2: number; dashed: boolean; color: string; w: number }
-  | { k: 'path'; d: string; color: string; w: number }
+  | { k: 'path'; d: string; color: string; w: number; dashed?: boolean }
   | { k: 'dot'; x: number; y: number; r: number; color: string }
   | { k: 'text'; x: number; y: number; text: string; size: number; color: string; italic: boolean };
 
@@ -119,6 +124,15 @@ export function buildShapes(d: Doc): Shape[] {
   for (const f of d.fills) {
     const ps = f.pts.map((i) => P.get(i)).filter(Boolean) as Pt[];
     if (ps.length >= 3) out.push({ k: 'fill', d: `M${ps.map((p) => `${fmt(p.x)} ${fmt(p.y)}`).join('L')}Z`, color: f.color });
+  }
+  for (const c of d.circles) {
+    const o = P.get(c.c), q = P.get(c.p);
+    if (!o || !q) continue;
+    const rx = Math.hypot(q.x - o.x, q.y - o.y), ry = rx * (c.k ?? 1);
+    if (rx < 1) continue;
+    const L = `${fmt(o.x - rx)} ${fmt(o.y)}`, R = `${fmt(o.x + rx)} ${fmt(o.y)}`, a = `${fmt(rx)} ${fmt(ry)} 0`;
+    const dd = c.half === 'top' ? `M${L}A${a} 0 1 ${R}` : c.half === 'bottom' ? `M${L}A${a} 0 0 ${R}` : `M${L}A${a} 1 1 ${R}A${a} 1 1 ${L}`;
+    out.push({ k: 'path', d: dd, color: c.color ?? ink, w, dashed: c.dashed });
   }
   for (const s of d.segs) {
     const a = P.get(s.a), b = P.get(s.b);
@@ -180,7 +194,7 @@ export function docToSvg(d: Doc, bgHref: string): string {
     switch (s.k) {
       case 'fill': return `<path d="${s.d}" fill="${s.color}" fill-opacity="0.22" stroke="none"/>`;
       case 'line': return `<line x1="${fmt(s.x1)}" y1="${fmt(s.y1)}" x2="${fmt(s.x2)}" y2="${fmt(s.y2)}" stroke="${s.color}" stroke-width="${s.w}" stroke-linecap="round"${s.dashed ? ` stroke-dasharray="${dash(s.w)}"` : ''}/>`;
-      case 'path': return `<path d="${s.d}" fill="none" stroke="${s.color}" stroke-width="${s.w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      case 'path': return `<path d="${s.d}" fill="none" stroke="${s.color}" stroke-width="${s.w}" stroke-linecap="round" stroke-linejoin="round"${s.dashed ? ` stroke-dasharray="${dash(s.w)}"` : ''}/>`;
       case 'dot': return `<circle cx="${fmt(s.x)}" cy="${fmt(s.y)}" r="${fmt(s.r)}" fill="${s.color}" stroke="#fff" stroke-width="2"/>`;
       case 'text': return `<text x="${fmt(s.x)}" y="${fmt(s.y)}" text-anchor="middle" font-family="${esc(FONT)}" font-size="${s.size}" font-weight="700"${s.italic ? ' font-style="italic"' : ''} fill="${s.color}" stroke="#fff" stroke-width="${fmt(s.size / 5)}" paint-order="stroke" stroke-linejoin="round">${esc(s.text)}</text>`;
     }

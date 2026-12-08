@@ -9,10 +9,10 @@ import { ImageAiError, generateScene, loadImageFile } from './imageAi';
 import { type Doc, type Pt, FONT, RED, buildShapes, emptyDoc, histReducer, initHist, newId, nextName, removePoint } from './model';
 import { parseDoc, serializeDoc } from './projectFile';
 import { SCENE_LIST } from './scenes';
-import { MODELS, MODEL_MAP, defaultState, detachModel, isModelId, startModel, withModel, type ModelDef, type ModelState } from './models';
+import { GRADES, MODELS, MODEL_MAP, lessonsOf, defaultState, detachModel, isModelId, startModel, withModel, type ModelDef, type ModelState } from './models';
 
 type Tool = 'select' | 'point' | 'seg' | 'right' | 'angle' | 'text';
-type Sel = { kind: 'pt' | 'seg' | 'right' | 'angle' | 'text' | 'fill'; id: string } | null;
+type Sel = { kind: 'pt' | 'seg' | 'right' | 'angle' | 'text' | 'fill' | 'circle'; id: string } | null;
 
 const TOOLS: { id: Tool; label: string; hint: string; need: number }[] = [
   { id: 'select', label: 'Chọn / kéo', hint: 'Kéo điểm và chữ để chỉnh vị trí', need: 0 },
@@ -47,6 +47,7 @@ const HinhThucTeApp: React.FC = () => {
   const [pending, setPending] = useState<string[]>([]);
   const [sel, setSel] = useState<Sel>(null);
   const [scenePrompt, setScenePrompt] = useState(() => (doc.model ? MODEL_MAP[doc.model.id].prompt : MODELS[0].prompt));
+  const [grade, setGrade] = useState<number>(() => (doc.model ? MODEL_MAP[doc.model.id].grade : 8));
   const sliding = useRef(false);
   const mdef = doc.model ? MODEL_MAP[doc.model.id] : null;
   const [apiKey, setApiKey] = useState(readApiKey);
@@ -116,6 +117,7 @@ const HinhThucTeApp: React.FC = () => {
     else if (sel.kind === 'right') set((d) => ({ ...d, rights: d.rights.filter((x) => x.id !== sel.id) }));
     else if (sel.kind === 'angle') set((d) => ({ ...d, angles: d.angles.filter((x) => x.id !== sel.id) }));
     else if (sel.kind === 'fill') set((d) => ({ ...d, fills: d.fills.filter((x) => x.id !== sel.id) }));
+    else if (sel.kind === 'circle') set((d) => ({ ...d, circles: d.circles.filter((x) => x.id !== sel.id) }));
     else set((d) => ({ ...d, texts: d.texts.filter((x) => x.id !== sel.id) }));
     setSel(null);
   };
@@ -205,6 +207,7 @@ const HinhThucTeApp: React.FC = () => {
   const refit = (d: Doc) => (d.model ? withModel(d, d.model) : d);
 
   const pickModel = (t: ModelDef) => {
+    setGrade(t.grade);
     setScenePrompt(t.prompt);
     clearTransient();
     setTool('select');
@@ -372,7 +375,7 @@ const HinhThucTeApp: React.FC = () => {
                 switch (s.k) {
                   case 'fill': return <path key={i} d={s.d} fill={s.color} fillOpacity={0.22} />;
                   case 'line': return <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={s.color} strokeWidth={s.w} strokeLinecap="round" strokeDasharray={s.dashed ? `${s.w * 3} ${s.w * 2.4}` : undefined} />;
-                  case 'path': return <path key={i} d={s.d} fill="none" stroke={s.color} strokeWidth={s.w} strokeLinecap="round" strokeLinejoin="round" />;
+                  case 'path': return <path key={i} d={s.d} fill="none" stroke={s.color} strokeWidth={s.w} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={s.dashed ? `${s.w * 3} ${s.w * 2.4}` : undefined} />;
                   case 'dot': return <circle key={i} cx={s.x} cy={s.y} r={s.r} fill={s.color} stroke="#fff" strokeWidth={2} />;
                   case 'text': return <text key={i} x={s.x} y={s.y} textAnchor="middle" fontFamily={FONT} fontSize={s.size} fontWeight={700} fontStyle={s.italic ? 'italic' : 'normal'} fill={s.color} stroke="#fff" strokeWidth={s.size / 5} paintOrder="stroke" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>{s.text}</text>;
                 }
@@ -419,14 +422,30 @@ const HinhThucTeApp: React.FC = () => {
           </section>
 
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-bold text-slate-900">2. Mô hình hình học chuẩn</h2>
-            <div className="flex flex-col gap-1.5">
-              {MODELS.map((t) => (
-                <button key={t.id} type="button" aria-pressed={mdef?.id === t.id} onClick={() => pickModel(t)} className={`text-left px-3 py-2 rounded-lg border text-sm font-semibold ${mdef?.id === t.id ? 'bg-blue-50 border-blue-500 text-blue-900' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'}`}>
-                  {t.name}
+            <h2 className="text-sm font-bold text-slate-900">2. Chọn lớp, bài và mô hình hình học</h2>
+            <div className="flex gap-1.5" role="group" aria-label="Chọn lớp">
+              {GRADES.map((g) => (
+                <button key={g} type="button" aria-pressed={grade === g} onClick={() => setGrade(g)} className={`${chip} flex-1 ${grade === g ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-700'}`}>
+                  Lớp {g}
                 </button>
               ))}
             </div>
+            <label className="text-xs font-semibold text-slate-600">
+              Bài học (SGK Toán Kết nối tri thức)
+              <select value={mdef && mdef.grade === grade ? mdef.lesson : ''} onChange={(e) => { const f = lessonsOf(grade).find((x) => x.lesson === e.target.value); if (f) pickModel(f.models[0]); }} className={`${inputCls} mt-1 w-full font-normal`}>
+                {!(mdef && mdef.grade === grade) && <option value="">Chọn bài học…</option>}
+                {lessonsOf(grade).map((x) => <option key={x.lesson} value={x.lesson}>{x.lesson}</option>)}
+              </select>
+            </label>
+            {mdef && mdef.grade === grade && (
+              <div className="flex flex-col gap-1.5">
+                {lessonsOf(grade).find((x) => x.lesson === mdef.lesson)!.models.map((t) => (
+                  <button key={t.id} type="button" aria-pressed={mdef.id === t.id} onClick={() => pickModel(t)} className={`text-left px-3 py-2 rounded-lg border text-sm font-semibold ${mdef.id === t.id ? 'bg-blue-50 border-blue-500 text-blue-900' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'}`}>
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+            )}
             {mdef && (
               <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-sm text-slate-800 flex flex-col gap-1.5">
                 <p><b>Đề gợi ý:</b> {mdef.problem}</p>
@@ -529,6 +548,15 @@ const HinhThucTeApp: React.FC = () => {
                 </Row>
               ))}
             </List>
+            {doc.circles.length > 0 && (
+              <List title="Đường tròn" empty="">
+                {doc.circles.map((c) => (
+                  <Row key={c.id} on={selected('circle', c.id)} onSelect={() => setSel({ kind: 'circle', id: c.id })} onDelete={() => { set((d) => ({ ...d, circles: d.circles.filter((x) => x.id !== c.id) })); setSel(null); }}>
+                    <span className="text-xs">Đường tròn tâm {pname(c.c)}</span>
+                  </Row>
+                ))}
+              </List>
+            )}
             {doc.fills.length > 0 && (
               <List title="Vùng tô màu" empty="">
                 {doc.fills.map((f) => (
