@@ -6,13 +6,15 @@ import { readApiKey, saveApiKey } from '../../dung-chung/tao-de-kiem-tra/ai';
 import { downloadBlob } from '../hinh-khong-gian/exportImage';
 import { copyPng, downloadPng, bgHref } from './exportImage';
 import { ImageAiError, generateScene, loadImageFile } from './imageAi';
-import { type Doc, type Pt, FONT, RED, buildShapes, emptyDoc, histReducer, initHist, newId, nextName, removePoint } from './model';
+import { type Doc, type Pt, type Ref, type Shape, FONT, INK, RED, buildShapes, glowColor, haloOf, neonDefs, emptyDoc, histReducer, initHist, newId, nextName, removePoint } from './model';
 import { parseDoc, serializeDoc } from './projectFile';
 import { SCENE_LIST } from './scenes';
-import { GRADES, MODELS, MODEL_MAP, lessonsOf, defaultState, detachModel, isModelId, startModel, withModel, type ModelDef, type ModelState } from './models';
+import { GRADES, MODELS, MODEL_MAP, lessonsOf, defaultState, detachModel, isModelId, recolor, resetColors, startModel, withModel, type ModelDef, type ModelState } from './models';
 
 type Tool = 'select' | 'point' | 'seg' | 'right' | 'angle' | 'text';
-type Sel = { kind: 'pt' | 'seg' | 'right' | 'angle' | 'text' | 'fill' | 'circle'; id: string } | null;
+type Sel = Ref | null;
+const PALETTE = ['#0f172a', '#dc2626', '#1d4ed8', '#16a34a', '#f59e0b', '#9333ea', '#22d3ee', '#ff2bd6', '#7cff00', '#ffe600', '#ffffff'];
+const KIND_NAME: Record<Ref['kind'], string> = { pt: 'điểm', seg: 'đoạn thẳng', right: 'góc vuông', angle: 'cung góc', text: 'chữ ghi chú', fill: 'vùng tô', circle: 'đường tròn' };
 
 const TOOLS: { id: Tool; label: string; hint: string; need: number }[] = [
   { id: 'select', label: 'Chọn / kéo', hint: 'Kéo điểm và chữ để chỉnh vị trí', need: 0 },
@@ -79,6 +81,14 @@ const HinhThucTeApp: React.FC = () => {
   }, [doc]);
 
   const set = (fn: (d: Doc) => Doc) => dispatch({ type: 'set', doc: fn(doc) });
+  // Chọn màu liên tục: gom một loạt thay đổi gần nhau thành một bước hoàn tác
+  const burst = useRef(0);
+  const liveEdit = (fn: (d: Doc) => Doc) => {
+    const t = Date.now();
+    if (t - burst.current > 700) dispatch({ type: 'begin' });
+    burst.current = t;
+    dispatch({ type: 'live', fn });
+  };
 
   const clearTransient = useCallback(() => {
     setPending([]);
@@ -295,6 +305,31 @@ const HinhThucTeApp: React.FC = () => {
   const selected = (k: NonNullable<Sel>['kind'], id: string) => sel?.kind === k && sel.id === id;
   const pname = (id: string) => ptById.get(id)?.name ?? '?';
   const R = doc.style.lineWidth * 1.15;
+  const halo = haloOf(doc.style);
+  const draw = (x: Shape, key: string, color?: string, wm = 1) => {
+    const c = color ?? x.color;
+    switch (x.k) {
+      case 'fill': return <path key={key} d={x.d} fill={c} fillOpacity={color ? 0.4 : doc.style.neon ? 0.3 : 0.22} />;
+      case 'line': return <line key={key} x1={x.x1} y1={x.y1} x2={x.x2} y2={x.y2} stroke={c} strokeWidth={x.w * wm} strokeLinecap="round" strokeDasharray={x.dashed ? `${x.w * 3} ${x.w * 2.4}` : undefined} />;
+      case 'path': return <path key={key} d={x.d} fill="none" stroke={c} strokeWidth={x.w * wm} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={x.dashed ? `${x.w * 3} ${x.w * 2.4}` : undefined} />;
+      case 'dot': return <circle key={key} cx={x.x} cy={x.y} r={x.r * wm} fill={c} stroke={halo} strokeWidth={2} />;
+      case 'text': return <text key={key} x={x.x} y={x.y} textAnchor="middle" fontFamily={FONT} fontSize={x.size} fontWeight={700} fontStyle={x.italic ? 'italic' : 'normal'} fill={c} stroke={halo} strokeWidth={x.size / 5} paintOrder="stroke" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>{x.text}</text>;
+    }
+  };
+  const curColor = (): string | undefined => {
+    if (!sel) return undefined;
+    if (sel.kind === 'seg') return doc.segs.find((x) => x.id === sel.id)?.color ?? doc.style.ink;
+    if (sel.kind === 'circle') return doc.circles.find((x) => x.id === sel.id)?.color ?? doc.style.ink;
+    if (sel.kind === 'right') return doc.rights.find((x) => x.id === sel.id)?.color ?? doc.style.ink;
+    if (sel.kind === 'angle') return doc.angles.find((x) => x.id === sel.id)?.color ?? doc.style.ink;
+    if (sel.kind === 'text') return doc.texts.find((x) => x.id === sel.id)?.color ?? doc.style.ink;
+    if (sel.kind === 'fill') return doc.fills.find((x) => x.id === sel.id)?.color;
+    return undefined;
+  };
+  const selColor = curColor();
+  const toggleNeon = () => set((d) => (d.style.neon
+    ? { ...d, style: { ...d.style, neon: false, dim: 0, ink: d.style.ink === '#22d3ee' ? INK : d.style.ink } }
+    : { ...d, style: { ...d.style, neon: true, dim: 0.55, ink: d.style.ink === INK ? '#22d3ee' : d.style.ink } }));
 
   return (
     <div className="flex flex-col w-full overflow-hidden bg-white" style={{ height: 'var(--app-h, 100%)' }}>
@@ -371,14 +406,24 @@ const HinhThucTeApp: React.FC = () => {
               onPointerCancel={onUp}
             >
               <image href={bgHref(doc)} x={0} y={0} width={doc.w} height={doc.h} preserveAspectRatio="none" />
-              {shapes.map((s, i) => {
-                switch (s.k) {
-                  case 'fill': return <path key={i} d={s.d} fill={s.color} fillOpacity={0.22} />;
-                  case 'line': return <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={s.color} strokeWidth={s.w} strokeLinecap="round" strokeDasharray={s.dashed ? `${s.w * 3} ${s.w * 2.4}` : undefined} />;
-                  case 'path': return <path key={i} d={s.d} fill="none" stroke={s.color} strokeWidth={s.w} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={s.dashed ? `${s.w * 3} ${s.w * 2.4}` : undefined} />;
-                  case 'dot': return <circle key={i} cx={s.x} cy={s.y} r={s.r} fill={s.color} stroke="#fff" strokeWidth={2} />;
-                  case 'text': return <text key={i} x={s.x} y={s.y} textAnchor="middle" fontFamily={FONT} fontSize={s.size} fontWeight={700} fontStyle={s.italic ? 'italic' : 'normal'} fill={s.color} stroke="#fff" strokeWidth={s.size / 5} paintOrder="stroke" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>{s.text}</text>;
-                }
+              <defs dangerouslySetInnerHTML={{ __html: neonDefs(doc.w, doc.h) }} />
+              <style>{'.ht-pulse{animation:htp 1.1s ease-in-out infinite}@keyframes htp{0%,100%{opacity:1}50%{opacity:.55}}@media (prefers-reduced-motion:reduce){.ht-pulse{animation:none}}'}</style>
+              {doc.style.dim > 0 && <rect x={0} y={0} width={doc.w} height={doc.h} fill="#020617" fillOpacity={doc.style.dim} style={{ pointerEvents: 'none' }} />}
+              {shapes.filter((x) => x.k === 'fill').map((x, i) => draw(x, `f${i}`))}
+              <g filter={doc.style.neon ? 'url(#ht-neon)' : undefined}>{shapes.filter((x) => x.k === 'line' || x.k === 'path' || x.k === 'dot').map((x, i) => draw(x, `s${i}`))}</g>
+              {shapes.filter((x) => x.k === 'text').map((x, i) => draw(x, `t${i}`))}
+              {sel && (
+                <g className="ht-pulse" style={{ pointerEvents: 'none' }}>
+                  <g filter="url(#ht-sel)">{shapes.filter((x) => x.ref && x.ref.kind === sel.kind && x.ref.id === sel.id && x.k !== 'text').map((x, i) => draw(x, `g${i}`, glowColor(x.color), 2))}</g>
+                  <g>{shapes.filter((x) => x.ref && x.ref.kind === sel.kind && x.ref.id === sel.id && x.k !== 'text' && x.k !== 'fill').map((x, i) => draw(x, `c${i}`, '#ffffff', 0.4))}</g>
+                </g>
+              )}
+              {tool === 'select' && shapes.filter((x) => x.ref && x.ref.kind !== 'pt' && x.ref.kind !== 'text' && x.k !== 'text' && x.k !== 'dot').map((x, i) => {
+                const pick = (e: React.PointerEvent) => { e.stopPropagation(); setSel(x.ref!); };
+                if (x.k === 'fill') return <path key={`h${i}`} d={x.d} fill="transparent" onPointerDown={pick} style={{ cursor: 'pointer' }} />;
+                const wide = Math.max(26, doc.style.lineWidth * 5);
+                if (x.k === 'line') return <line key={`h${i}`} x1={x.x1} y1={x.y1} x2={x.x2} y2={x.y2} stroke="transparent" strokeWidth={wide} strokeLinecap="round" pointerEvents="stroke" onPointerDown={pick} style={{ cursor: 'pointer' }} />;
+                return <path key={`h${i}`} d={x.k === 'path' ? x.d : ''} fill="none" stroke="transparent" strokeWidth={wide} pointerEvents="stroke" onPointerDown={pick} style={{ cursor: 'pointer' }} />;
               })}
               {doc.texts.map((t) => (
                 <circle key={t.id} cx={t.x} cy={t.y - doc.style.labelSize * 0.3} r={doc.style.labelSize * 0.9} fill={selected('text', t.id) ? '#2563eb' : 'transparent'} fillOpacity={0.18} stroke={selected('text', t.id) ? '#2563eb' : 'none'} strokeDasharray="6 5" strokeWidth={2} onPointerDown={(e) => onTextDown(e, t.id)} style={{ cursor: 'move' }} />
@@ -496,6 +541,23 @@ const HinhThucTeApp: React.FC = () => {
             ) : (
               <p className="text-xs text-slate-500">Đang chỉnh tay. Chọn một mô hình ở mục 2 để dùng thanh trượt.</p>
             )}
+            <div className="flex flex-col gap-2 rounded-lg border border-fuchsia-200 bg-fuchsia-50/50 p-2.5">
+              <h3 className="text-xs font-bold text-fuchsia-900">Màu sắc và hiệu ứng neon</h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button type="button" aria-pressed={doc.style.neon} onClick={toggleNeon} className={`${chip} ${doc.style.neon ? 'bg-fuchsia-600 border-fuchsia-600 text-white' : 'bg-white border-slate-300 text-slate-700'}`}>Hiệu ứng neon</button>
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 flex-1 min-w-[150px]">
+                  Độ tối nền
+                  <input type="range" min={0} max={85} value={Math.round(doc.style.dim * 100)} aria-label="Độ tối của ảnh nền" onChange={(e) => liveEdit((d) => ({ ...d, style: { ...d.style, dim: Number(e.target.value) / 100 } }))} className="flex-1 h-6" />
+                </label>
+              </div>
+              <ColorRow label="Màu nét chung" value={doc.style.ink} onPick={(c) => liveEdit((d) => ({ ...d, style: { ...d.style, ink: c } }))} />
+              {sel && sel.kind !== 'pt' && selColor ? (
+                <ColorRow label={`Màu của ${KIND_NAME[sel.kind]} đang chọn`} value={selColor} onPick={(c) => liveEdit((d) => recolor(d, sel, c))} onReset={() => set((d) => recolor(d, sel, undefined))} />
+              ) : (
+                <p className="text-xs text-slate-600">Bấm lên một nét, đường tròn hay vùng tô trên hình (hoặc chọn trong danh sách bên dưới) để đổi màu riêng. Đối tượng được chọn sẽ sáng neon.</p>
+              )}
+              <button type="button" onClick={() => set(resetColors)} className={`${iconButton} self-start`}>Về màu gốc</button>
+            </div>
             <h3 className="text-xs font-bold text-slate-600 mt-1">Nét vẽ</h3>
             <div className="grid grid-cols-2 gap-2">
               <label className="text-xs font-semibold text-slate-600">
@@ -578,6 +640,19 @@ const HinhThucTeApp: React.FC = () => {
     </div>
   );
 };
+
+const ColorRow: React.FC<{ label: string; value: string; onPick: (c: string) => void; onReset?: () => void }> = ({ label, value, onPick, onReset }) => (
+  <div className="flex flex-col gap-1">
+    <span className="text-xs font-semibold text-slate-700">{label}</span>
+    <div className="flex items-center gap-1 flex-wrap">
+      {PALETTE.map((c) => (
+        <button key={c} type="button" aria-label={`Màu ${c}`} aria-pressed={value.toLowerCase() === c} onClick={() => onPick(c)} style={{ background: c }} className={`w-7 h-7 rounded-full border-2 ${value.toLowerCase() === c ? 'border-slate-900 ring-2 ring-blue-400' : 'border-slate-300'}`} />
+      ))}
+      <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} aria-label={`${label}: chọn màu khác`} onChange={(e) => onPick(e.target.value)} className="w-9 h-8 p-0 border border-slate-300 rounded-lg bg-white" />
+      {onReset && <button type="button" onClick={onReset} className="text-xs px-2 h-8 rounded-lg border border-slate-300 bg-white">Màu gốc</button>}
+    </div>
+  </div>
+);
 
 const List: React.FC<{ title: string; empty: string; children: React.ReactNode }> = ({ title, empty, children }) => {
   const kids = React.Children.toArray(children);

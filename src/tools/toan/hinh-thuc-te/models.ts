@@ -1,7 +1,7 @@
 /**
  * Danh sách mô hình theo lớp và bài (SGK Toán Kết nối tri thức) cùng các hàm dựng/gỡ liên kết mô hình.
  */
-import type { Doc } from './model';
+import type { Doc, Ref } from './model';
 import { type ModelDef, type ModelState } from './modelCore';
 import { DEFS_1 } from './modelDefs1';
 import { DEFS_2 } from './modelDefs2';
@@ -28,6 +28,7 @@ export const defaultState = (m: ModelDef): ModelState => ({
   id: m.id,
   values: { ...Object.fromEntries(m.params.map((p) => [p.id, p.def])), ...Object.fromEntries(m.choices.map((c) => [c.id, c.def])) },
   labels: Object.fromEntries(m.labels.map((x) => [x.id, x.def])),
+  colors: {},
 });
 
 const isModelId = (id: string) => id.startsWith('m_');
@@ -35,6 +36,10 @@ const isModelId = (id: string) => id.startsWith('m_');
 /** Dựng lại phần hình của mô hình; giữ nguyên những gì người dùng tự thêm (id không bắt đầu bằng m_) */
 export function withModel(d: Doc, m: ModelState): Doc {
   const g = MODEL_MAP[m.id].build(m.values, m.labels, d.w, d.h);
+  const cs = m.colors ?? {};
+  const paint = <T extends { id: string; color?: string }>(a: T[]) => a.map((x) => (cs[x.id] ? { ...x, color: cs[x.id] } : x));
+  g.segs = paint(g.segs); g.rights = paint(g.rights); g.angles = paint(g.angles); g.texts = paint(g.texts); g.circles = paint(g.circles);
+  g.fills = g.fills.map((f) => (cs[f.id] ? { ...f, color: cs[f.id] } : f));
   const keep = <T extends { id: string }>(a: T[]) => a.filter((x) => !isModelId(x.id));
   return { ...d, model: m, pts: [...g.pts, ...keep(d.pts)], segs: [...g.segs, ...keep(d.segs)], rights: [...g.rights, ...keep(d.rights)], angles: [...g.angles, ...keep(d.angles)], texts: [...g.texts, ...keep(d.texts)], fills: [...g.fills, ...keep(d.fills)], circles: [...g.circles, ...keep(d.circles)] };
 }
@@ -63,3 +68,29 @@ export function detachModel(d: Doc): Doc {
 }
 
 export { isModelId };
+
+/** Đặt (hoặc bỏ, khi color = undefined) màu riêng cho một đối tượng; đối tượng của mô hình thì lưu vào model.colors để không mất khi kéo thanh trượt */
+export function recolor(d: Doc, ref: Ref, color?: string): Doc {
+  const paint = <T extends { id: string; color?: string }>(a: T[]) => a.map((x) => (x.id === ref.id ? { ...x, color } : x));
+  let nd: Doc = d;
+  if (ref.kind === 'seg') nd = { ...d, segs: paint(d.segs) };
+  else if (ref.kind === 'right') nd = { ...d, rights: paint(d.rights) };
+  else if (ref.kind === 'angle') nd = { ...d, angles: paint(d.angles) };
+  else if (ref.kind === 'text') nd = { ...d, texts: paint(d.texts) };
+  else if (ref.kind === 'circle') nd = { ...d, circles: paint(d.circles) };
+  else if (ref.kind === 'fill') nd = { ...d, fills: d.fills.map((f) => (f.id === ref.id ? { ...f, color: color ?? '#1d4ed8' } : f)) };
+  if (d.model && isModelId(ref.id)) {
+    const colors = { ...(d.model.colors ?? {}) };
+    if (color) colors[ref.id] = color;
+    else delete colors[ref.id];
+    nd = withModel(nd, { ...d.model, colors });
+  }
+  return nd;
+}
+
+/** Bỏ mọi màu riêng, trả về màu mặc định của mô hình */
+export function resetColors(d: Doc): Doc {
+  const clear = <T extends { color?: string }>(a: T[]) => a.map((x) => ({ ...x, color: undefined }));
+  const nd: Doc = { ...d, segs: clear(d.segs), rights: clear(d.rights), angles: clear(d.angles), texts: clear(d.texts), circles: clear(d.circles), fills: d.fills.map((f) => ({ ...f, color: '#1d4ed8' })) };
+  return d.model ? withModel(nd, { ...d.model, colors: {} }) : nd;
+}

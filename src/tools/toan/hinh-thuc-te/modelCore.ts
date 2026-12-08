@@ -9,7 +9,7 @@ export interface ChoiceDef { id: string; label: string; def: number; options: { 
 export interface LabelDef { id: string; label: string; def: string; hint?: string }
 export type Values = Record<string, number>;
 export type Labels = Record<string, string>;
-export interface ModelState { id: string; values: Values; labels: Labels }
+export interface ModelState { id: string; values: Values; labels: Labels; colors?: Record<string, string> }
 export type Geo = Pick<Doc, 'pts' | 'segs' | 'rights' | 'angles' | 'texts' | 'fills' | 'circles'>;
 
 export interface ModelDef {
