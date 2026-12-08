@@ -1,5 +1,5 @@
 /** Sinh câu hỏi bằng Gemini theo từng hàng của ma trận. Khóa API dùng chung với công cụ Hình phẳng. */
-import { DEFAULT_FIGURE_WIDTH_CM, SCENE_WIDTH_CM } from './figure';
+import { DEFAULT_FIGURE_WIDTH_CM, SCENE_WIDTH_CM, figureProblems } from './figure';
 import { API_KEY_STORAGE, readApiKey, saveApiKey } from './apiKey';
 import { VALID_TEXT_MODELS, extractCleanJson, getCachedModel, sanitizeModelName, setCachedModel } from '../../../utils/geminiAiService';
 import {
@@ -33,7 +33,7 @@ const FORMAT_HELP: Record<QType, string> = {
   tn: 'type "tn": "stem" là câu hỏi; "options" đúng 4 phương án (không ghi A., B. ở đầu); "answer" là một chữ cái A, B, C hoặc D. Chỉ MỘT phương án đúng, ba phương án nhiễu hợp lý (lỗi sai thường gặp). Đáp án đúng đặt ở các vị trí khác nhau giữa các câu.',
   ds: 'type "ds": "stem" là đoạn dẫn hoặc tình huống chung; "statements" đúng 4 ý (không ghi a), b) ở đầu), mỗi ý có "text" và "correct" (true/false). Trộn ý đúng và ý sai, không để cả 4 ý cùng đúng hoặc cùng sai; mức độ các ý tăng dần.',
   tln: 'type "tln": "stem" là câu hỏi có đáp số duy nhất; "answer" là đáp số ngắn (một số hoặc một từ/cụm rất ngắn), "solution" là lời giải ngắn.',
-  tl: 'type "tl" (TỰ LUẬN, KHÔNG phải trắc nghiệm): tuyệt đối KHÔNG có phương án A, B, C, D, "options" để mảng rỗng, "stem" là đề bài tự luận yêu cầu trình bày lời giải, nếu có nhiều ý thì mỗi ý a), b), c) xuống dòng riêng (dùng ký tự xuống dòng \\n); "solution" là hướng dẫn chấm đầy đủ lời giải từng ý và từng bước, mỗi bước ghi điểm trong ngoặc, ví dụ "(0,5 điểm)", tổng điểm các bước bằng điểm của câu.',
+  tl: 'type "tl" (TỰ LUẬN, KHÔNG phải trắc nghiệm, thường gồm 2–3 ý): tuyệt đối KHÔNG có phương án A, B, C, D, "options" để mảng rỗng, "stem" là đề bài tự luận yêu cầu trình bày lời giải, nếu có nhiều ý thì mỗi ý a), b), c) xuống dòng riêng (dùng ký tự xuống dòng \\n); "solution" là hướng dẫn chấm đầy đủ lời giải từng ý và từng bước, mỗi bước ghi điểm trong ngoặc, ví dụ "(0,5 điểm)", tổng điểm các bước bằng điểm của câu.',
 };
 
 function buildPrompt(doc: ExamDoc, row: MatrixRow, wants: Want[], avoid: string[]): string {
@@ -73,17 +73,33 @@ QUY TẮC
   + Đơn vị và chữ trong công thức bọc bằng \\text{...}, có khoảng cách trước đơn vị: $v = 5\\ \\text{m/s}$, $S = 12\\ \\text{cm}^{2}$, $20\\%$ viết 20\\%. Hóa học: \\mathrm{H_2SO_4}, \\mathrm{Fe^{3+}}.
   + Hệ phương trình dùng \\begin{cases} ... \\end{cases}, ngoặc co giãn dùng \\left( ... \\right), hàm số dùng \\sin, \\cos, \\tan, \\log, \\ln. Không dùng \\( \\), \\[ \\], không chèn ký tự Unicode như ≤ ≥ √ ² trong công thức, không để dấu $ lẻ.
   + Mỗi biểu thức đặt trọn trong một cặp $...$ (đừng cắt nhỏ "x" và "= 3" thành hai công thức). Trong chuỗi JSON nhớ nhân đôi dấu gạch chéo ngược (\\\\dfrac).
+- "stem" chỉ chứa nội dung câu hỏi: KHÔNG ghi "Bài 5", "Câu 2" hay số điểm "(1,0 điểm)" ở đầu (đề tự đánh số và ghi điểm).
 - Hình trong đề: có hai loại, chỉ thêm khi thật sự cần, câu không cần hình thì để "figure" là chuỗi rỗng.
-  + Hình hình học hoặc đồ thị hàm số cần để làm được bài: "figure" là CHUỖI JSON mô tả hình (mẫu bên dưới), không mô tả lại hình bằng lời quá dài trong đề. Chỉ khai báo điểm có tọa độ đúng với số liệu trong đề (ví dụ tam giác vuông cân thì tọa độ phải thể hiện đúng), không vẽ số đo trên hình trừ khi dùng "angles" hoặc "texts".
+  + Hình hình học hoặc đồ thị hàm số cần để làm được bài: "figure" là CHUỖI JSON mô tả hình (mẫu bên dưới), không mô tả lại hình bằng lời quá dài trong đề. QUY TRÌNH VẼ ĐÚNG: (1) KHÔNG tự tính lượng giác: điểm có góc hoặc độ dài cho trước thì khai báo bằng cách dựng, ví dụ {"from":"A","angle":60,"dist":4} (cách A một đoạn 4, tia hợp với Ox góc 60° ngược chiều kim đồng hồ), {"along":["A","B"],"dist":3}, {"mid":["A","B"]}, {"on":["A","B"],"t":0.5}, {"foot":"A","line":["B","C"]} (chân đường vuông góc); (2) chọn đơn vị tọa độ bằng đơn vị trong đề (đề ghi 10 m thì hai điểm cách nhau 10); hai đường song song thì cùng hướng angle; hình thang cân đáy lớn 10, đáy nhỏ 6, cao 5 thì A(-3,5), B(3,5), D(-5,0), C(5,0); (3) vẽ đủ các nét đề nhắc tới (đường cao, đường chéo, tia, đường phụ); điểm phụ dùng để dựng nhưng đề không nêu tên thì thêm vào "hide_labels" (không chấm, không ghi nhãn); đường thẳng/tia gọi bằng chữ thường (a, b, x, y) thì ghi nhãn bằng "texts", không đặt trùng với nhãn điểm; (4) ghi số đo bằng "labels" như {"seg":["A","B"],"text":"6 m"} và "angles" với "label":"60°" (hình sẽ bị kiểm tra: số ghi phải khớp tọa độ). Nếu không chắc đúng thì chọn hình đơn giản hơn nhưng chính xác.
   + Bài toán thực tế (đo chiều cao, khoảng cách, thang dựa tường, bóng nắng, bể nước, hộp quà, sân vườn, tiền lãi...): thêm "figure" dạng {"scene":"mô tả cảnh bằng tiếng Việt"} để vẽ tranh hoạt hình minh họa tình huống. Mô tả cảnh nêu rõ các vật thể và vị trí (ví dụ "Một cái thang dựa vào bức tường nhà, chân thang đặt trên sân phẳng, bên cạnh có cây"), tuyệt đối KHÔNG đưa số liệu, chữ hay ký hiệu vào mô tả. Mỗi câu chỉ một trong hai loại hình; câu thực tế nào cần cả sơ đồ hình học thì dùng hình hình học.
 ${FIGURE_HELP}
 - Không lặp ý giữa các câu${avoid.length ? ', và không trùng với các câu đã có sau đây:\n' + avoid.map((s) => `  + ${s.slice(0, 140)}`).join('\n') : '.'}
 - Trả về JSON đúng dạng {"questions":[{"type","level","stem","options","answer","statements","solution","figure"}]}. "level" là một trong "biet", "hieu", "vd". Trường không dùng thì để mảng rỗng hoặc chuỗi rỗng.`;
 }
 
-const FIGURE_HELP = `MẪU "figure" (chuỗi JSON, mọi trường tùy chọn):
-  {"points":{"A":[0,3],"B":[-2,0],"C":[4,0],"H":[0,0]},"polygons":[["A","B","C"]],"segments":[["A","H","dashed"]],"circles":[{"center":"O","radius":2}],"right_angles":[["A","H","B"]],"angles":[{"points":["B","A","C"],"label":"60°"}],"ticks":[["A","B"],["A","C"]],"texts":[{"at":[1,1],"text":"a"}],"hide_labels":["H"]}
+function repairPrompt(q: Question, problems: string[]): string {
+  return `Hình vẽ cho câu hỏi dưới đây có số liệu mâu thuẫn với tọa độ. Hãy viết lại CHÍNH XÁC chuỗi JSON mô tả hình sao cho mọi góc, độ dài, góc vuông đúng như đề. Dựng điểm bằng cách khai báo {"from":"A","angle":độ,"dist":độ dài} thay vì tự tính tọa độ.
+
+ĐỀ: ${q.stem}
+
+HÌNH HIỆN TẠI: ${q.figure?.spec}
+
+LỖI: ${problems.join('; ')}
+
+${FIGURE_HELP}
+
+Trả về JSON {"figure": "<chuỗi JSON mô tả hình>"}.`;
+}
+
+const FIGURE_HELP = `MẪU "figure" (chuỗi JSON, mọi trường tùy chọn; điểm có thể là [x,y] hoặc cách dựng như trên):
+  {"points":{"A":[0,3],"B":[-2,0],"C":[4,0],"H":[0,0]},"polygons":[["A","B","C"]],"segments":[["A","H","dashed"]],"labels":[{"seg":["B","C"],"text":"6 cm"}],"circles":[{"center":"O","radius":2}],"right_angles":[["A","H","B"]],"angles":[{"points":["B","A","C"],"label":"60°"}],"ticks":[["A","B"],["A","C"]],"texts":[{"at":[1,1],"text":"a"}],"hide_labels":["H"]}
   - "points": tên điểm → [x,y]; "polygons": danh sách đa giác theo tên đỉnh; "segments": [điểm1, điểm2] hoặc thêm "dashed" cho nét đứt; "circles": tâm + "radius" hoặc "through" (đi qua điểm); "right_angles": [điểm1, đỉnh góc vuông, điểm2]; "angles": cung góc với nhãn; "ticks": gạch đánh dấu hai đoạn bằng nhau.
+  - Biểu đồ thống kê (câu có "biểu đồ", "bảng số liệu" thì PHẢI kèm hình): {"chart":{"type":"pie","title":"Thể loại sách yêu thích","data":[["Truyện tranh",40],["Văn học",25]],"unit":"%"}} (type "pie" quạt tròn hoặc "bar" cột; unit "%" khi giá trị là phần trăm). Dữ liệu trên biểu đồ phải đúng với số liệu trong đề; đề đã cho hết số liệu bằng chữ thì vẫn vẽ biểu đồ để học sinh đọc.
   - Đồ thị hàm số: {"graph":{"expr":"x^2-2*x","x":[-2,4],"y":[-2,8],"points":[[1,-1,"I"]]}} (dùng x, ^, sin, cos, sqrt, abs, ln).
   - Giá trị số trong JSON viết dạng số thập phân có dấu chấm.`;
 
@@ -116,7 +132,7 @@ const SCHEMA = {
 
 export class AiError extends Error {}
 
-async function callGemini(prompt: string, signal?: AbortSignal): Promise<string> {
+async function callGemini(prompt: string, signal?: AbortSignal, schema: object = SCHEMA): Promise<string> {
   const key = readApiKey().trim();
   if (!key) throw new AiError('Chưa có Gemini API Key. Bấm nút 🔑 để nhập khóa (dùng chung với công cụ Hình học phẳng).');
   const preferred = sanitizeModelName(getCachedModel());
@@ -131,7 +147,7 @@ async function callGemini(prompt: string, signal?: AbortSignal): Promise<string>
       const generationConfig: Record<string, unknown> = {
         maxOutputTokens: 16384,
         responseMimeType: 'application/json',
-        responseSchema: SCHEMA,
+        responseSchema: schema,
         thinkingConfig: { thinkingLevel: 'low' },
       };
       const send = () =>
@@ -267,6 +283,22 @@ export async function generateForRow(
       if (left <= 0) continue;
       quota.set(key, left - 1);
       questions.push(q);
+    }
+  }
+  // Hình có số liệu mâu thuẫn (góc, góc vuông, độ dài): nhờ AI sửa lại một lần
+  for (const q of questions) {
+    if (!q.figure || signal?.aborted) continue;
+    const problems = figureProblems(q.figure.spec);
+    if (!problems.length) continue;
+    try {
+      const text = await callGemini(repairPrompt(q, problems), signal, { type: 'OBJECT', properties: { figure: { type: 'STRING' } }, required: ['figure'] });
+      const fixed = (extractCleanJson(text) as { figure?: unknown })?.figure;
+      if (typeof fixed === 'string') {
+        const v = JSON.parse(fixed);
+        if (typeof v === 'object' && v !== null && !Array.isArray(v)) q.figure = { ...q.figure, spec: JSON.stringify(v, null, 2) };
+      }
+    } catch {
+      /* giữ mô tả cũ: lúc vẽ sẽ báo lỗi để giáo viên sửa tay */
     }
   }
   const missing = [...quota.values()].reduce((a, b) => a + b, 0);

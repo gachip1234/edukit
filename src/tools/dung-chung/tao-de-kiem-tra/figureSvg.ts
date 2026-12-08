@@ -133,9 +133,126 @@ export function compileExpr(src: string): (x: number) => number {
 }
 
 // ---------- hình hình học ----------
-function geometry(spec: Record<string, unknown>): SvgImage {
+/**
+ * Điểm có thể khai báo bằng tọa độ [x, y] hoặc dựng từ điểm khác (AI không phải tự tính lượng giác):
+ *  {"from":"A","angle":60,"dist":4}   cách A một đoạn 4, tia hợp với chiều dương Ox góc 60° (ngược chiều kim đồng hồ)
+ *  {"along":["A","B"],"dist":3}       trên tia AB, cách A một đoạn 3
+ *  {"mid":["A","B"]}                  trung điểm
+ *  {"on":["A","B"],"t":0.25}          A + t·(B − A)
+ *  {"foot":"A","line":["B","C"]}      chân đường vuông góc hạ từ A xuống đường thẳng BC
+ */
+export function resolvePoints(raw: unknown): Map<string, V> {
   const P = new Map<string, V>();
-  for (const [k, v] of Object.entries((spec.points as Record<string, unknown>) ?? {})) P.set(k, pt(v));
+  const src = Object.entries((raw as Record<string, unknown>) ?? {});
+  let pending = src.slice();
+  const need = (n: unknown): V | null => (typeof n === 'string' ? (P.get(n) ?? null) : null);
+  for (let pass = 0; pass <= src.length && pending.length; pass++) {
+    const next: [string, unknown][] = [];
+    for (const [k, v] of pending) {
+      if (Array.isArray(v)) {
+        P.set(k, pt(v));
+        continue;
+      }
+      if (typeof v !== 'object' || v === null) throw new SpecError(`Điểm ${k} phải có dạng [x, y] hoặc mô tả cách dựng`);
+      const o = v as Record<string, unknown>;
+      let r: V | null = null;
+      if (typeof o.from === 'string') {
+        const a = need(o.from);
+        if (a) {
+          const ang = (num(o.angle, 'angle') * Math.PI) / 180;
+          const d = num(o.dist, 'dist');
+          r = [a[0] + d * Math.cos(ang), a[1] + d * Math.sin(ang)];
+        }
+      } else if (Array.isArray(o.along) && o.along.length === 2) {
+        const a = need(o.along[0]);
+        const b = need(o.along[1]);
+        if (a && b) {
+          const u = unit(sub(b, a));
+          const d = num(o.dist, 'dist');
+          r = [a[0] + u[0] * d, a[1] + u[1] * d];
+        }
+      } else if (Array.isArray(o.mid) && o.mid.length === 2) {
+        const a = need(o.mid[0]);
+        const b = need(o.mid[1]);
+        if (a && b) r = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      } else if (Array.isArray(o.on) && o.on.length === 2) {
+        const a = need(o.on[0]);
+        const b = need(o.on[1]);
+        if (a && b) {
+          const t = num(o.t, 't');
+          r = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        }
+      } else if (typeof o.foot === 'string' && Array.isArray(o.line) && o.line.length === 2) {
+        const a = need(o.foot);
+        const b = need(o.line[0]);
+        const c = need(o.line[1]);
+        if (a && b && c) {
+          const d = sub(c, b);
+          const t = ((a[0] - b[0]) * d[0] + (a[1] - b[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1] || 1);
+          r = [b[0] + t * d[0], b[1] + t * d[1]];
+        }
+      } else throw new SpecError(`Không hiểu cách dựng điểm ${k}`);
+      if (r) P.set(k, r);
+      else next.push([k, v]);
+    }
+    pending = next;
+  }
+  if (pending.length) throw new SpecError(`Điểm ${pending[0][0]} dựng từ điểm chưa khai báo hoặc khai báo vòng tròn`);
+  return P;
+}
+
+const angleDeg = (a: V, b: V, c: V) => {
+  const u = unit(sub(a, b));
+  const v = unit(sub(c, b));
+  return (Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))) * 180) / Math.PI;
+};
+
+/** Kiểm tra hình có khớp với số liệu ghi trên hình: góc, góc vuông, đoạn bằng nhau, số đo đoạn. Trả về danh sách điểm sai. */
+export function checkSpec(spec: Record<string, unknown>): string[] {
+  if (spec.graph || spec.scene || spec.chart) return [];
+  const bad: string[] = [];
+  const P = resolvePoints(spec.points);
+  const g = (n: unknown) => P.get(String(n));
+  const list = (k: string) => (Array.isArray(spec[k]) ? (spec[k] as unknown[]) : []);
+  for (const a of list('angles')) {
+    const an = a as { points?: unknown[]; label?: unknown };
+    const m = String(an.label ?? '').match(/(\d+(?:[.,]\d+)?)\s*(?:°|độ)/);
+    const pts = (an.points ?? []).map(g);
+    if (!m || pts.length !== 3 || pts.some((p) => !p)) continue;
+    const want = parseFloat(m[1].replace(',', '.'));
+    const got = angleDeg(pts[0]!, pts[1]!, pts[2]!);
+    if (Math.abs(got - want) > 1.5) bad.push(`Góc ${an.points!.join('')} ghi ${want}° nhưng theo tọa độ là ${Math.round(got * 10) / 10}°`);
+  }
+  for (const t of list('right_angles')) {
+    const pts = (t as unknown[]).map(g);
+    if (pts.length === 3 && pts.every(Boolean)) {
+      const got = angleDeg(pts[0]!, pts[1]!, pts[2]!);
+      if (Math.abs(got - 90) > 1.5) bad.push(`Góc vuông ${(t as unknown[]).join('')} nhưng theo tọa độ là ${Math.round(got * 10) / 10}°`);
+    }
+  }
+  // số đo đoạn thẳng: độ dài trong hình phải tỉ lệ với số ghi (cùng đơn vị)
+  const ratios = new Map<string, { seg: string; k: number }[]>();
+  for (const lb of list('labels')) {
+    const l = lb as { seg?: unknown[]; text?: unknown };
+    const m = String(l.text ?? '').match(/^\s*(\d+(?:[.,]\d+)?)\s*([^\d\s]*)\s*$/);
+    const a = l.seg ? g(l.seg[0]) : undefined;
+    const b = l.seg ? g(l.seg[1]) : undefined;
+    if (!m || !a || !b) continue;
+    const val = parseFloat(m[1].replace(',', '.'));
+    if (val <= 0) continue;
+    const unitName = m[2];
+    (ratios.get(unitName) ?? ratios.set(unitName, []).get(unitName)!).push({ seg: String(l.seg![0]) + String(l.seg![1]), k: len(sub(a, b)) / val });
+  }
+  for (const arr of ratios.values()) {
+    if (arr.length < 2) continue;
+    const base = arr[0];
+    for (const x of arr.slice(1)) if (Math.abs(x.k / base.k - 1) > 0.06) bad.push(`Độ dài ${x.seg} không khớp tỉ lệ với ${base.seg} (số đo ghi trên hình và tọa độ mâu thuẫn)`);
+  }
+  return bad;
+}
+
+function geometry(spec: Record<string, unknown>): SvgImage {
+  const P = resolvePoints(spec.points);
   if (P.size === 0) throw new SpecError("Cần ít nhất một điểm trong 'points'");
   if (P.size > MAX_ITEMS) throw new SpecError('Quá nhiều điểm');
   const get = (n: unknown): V => {
@@ -223,6 +340,18 @@ function geometry(spec: Record<string, unknown>): SvgImage {
       out.push(`<text x="${f(b[0] + mm[0] * (r + 22))}" y="${f(b[1] + mm[1] * (r + 22))}" font-size="${FS - 6}" text-anchor="middle" dominant-baseline="central" font-family="${FONT}" fill="${INK}">${esc(String(a.label))}</text>`);
     }
   }
+  // Số đo trên đoạn thẳng: {"labels":[{"seg":["A","B"],"text":"5 m"}]}, đặt ở trung điểm, lệch ra phía ngoài hình
+  for (const lb of list('labels')) {
+    const l = lb as { seg?: unknown[]; text?: unknown };
+    if (!Array.isArray(l.seg) || l.seg.length !== 2) throw new SpecError("Mỗi mục trong 'labels' cần 'seg' (hai điểm) và 'text'");
+    const a = T(get(l.seg[0]));
+    const b = T(get(l.seg[1]));
+    const m: V = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const d = unit(sub(b, a));
+    let nv: V = [-d[1], d[0]];
+    if (nv[0] * (m[0] - cen[0]) + nv[1] * (m[1] - cen[1]) < 0) nv = [-nv[0], -nv[1]];
+    out.push(`<text x="${f(m[0] + nv[0] * 24)}" y="${f(m[1] + nv[1] * 24)}" font-size="${FS - 5}" text-anchor="middle" dominant-baseline="central" font-family="${FONT}" fill="${INK}">${esc(String(l.text ?? ''))}</text>`);
+  }
   for (const pair of list('ticks')) {
     const [a, b] = (pair as unknown[]).map((n) => T(get(n)));
     const m: V = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -235,8 +364,8 @@ function geometry(spec: Record<string, unknown>): SvgImage {
   const hide = new Set(list('hide_labels').map(String));
   for (const [name, p] of P) {
     const [x, y] = T(p);
+    if (hide.has(name)) continue; // điểm ẩn nhãn chỉ là điểm dựng hình, không chấm
     out.push(`<circle cx="${f(x)}" cy="${f(y)}" r="3.8" fill="${INK}"/>`);
-    if (hide.has(name)) continue;
     let dir: V = [0, 0];
     for (const n of nb.get(name) ?? []) {
       const q = T(get(n));
@@ -348,12 +477,79 @@ function graph(spec: Record<string, unknown>): SvgImage {
   return wrap(out.join(''), w, h);
 }
 
+// ---------- biểu đồ thống kê (quạt tròn, cột) ----------
+const FILLS = ['#bfdbfe', '#fde68a', '#bbf7d0', '#fecaca', '#ddd6fe', '#fed7aa', '#a5f3fc', '#e5e7eb'];
+
+function chart(spec: Record<string, unknown>): SvgImage {
+  const c = spec.chart as { type?: unknown; title?: unknown; data?: unknown; unit?: unknown; showValues?: unknown };
+  const data = (Array.isArray(c.data) ? c.data : []).map((d) => {
+    if (!Array.isArray(d) || d.length < 2) throw new SpecError("Mỗi mục của 'data' có dạng [\"Tên\", giá trị]");
+    return { name: String(d[0]), v: num(d[1], 'Giá trị') };
+  });
+  if (data.length < 2 || data.length > 12) throw new SpecError('Biểu đồ cần từ 2 đến 12 mục');
+  if (data.some((d) => d.v < 0)) throw new SpecError('Giá trị không được âm');
+  const unitS = typeof c.unit === 'string' ? c.unit : '';
+  const title = typeof c.title === 'string' ? c.title : '';
+  const out: string[] = [];
+  const txt = (x: number, y: number, t: string, size: number, anchor = 'middle', weight = '') =>
+    `<text x="${f(x)}" y="${f(y)}" font-size="${size}" text-anchor="${anchor}" dominant-baseline="central" font-family="${FONT}"${weight ? ` font-weight="${weight}"` : ''} fill="${INK}">${esc(t)}</text>`;
+  const W = c.type === 'pie' ? 780 : 600;
+  const top = title ? 50 : 20;
+  if (c.type === 'pie') {
+    const H = 440 + top - 20;
+    const cx = W / 2;
+    const cy = top + 190;
+    const R = 140;
+    const total = data.reduce((a, d) => a + d.v, 0) || 1;
+    let a0 = -Math.PI / 2;
+    data.forEach((d, i) => {
+      const a1 = a0 + (d.v / total) * Math.PI * 2;
+      const big = a1 - a0 > Math.PI ? 1 : 0;
+      const p0: V = [cx + R * Math.cos(a0), cy + R * Math.sin(a0)];
+      const p1: V = [cx + R * Math.cos(a1), cy + R * Math.sin(a1)];
+      out.push(data.length === 1 || d.v >= total ? `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${FILLS[i % FILLS.length]}" stroke="${INK}" stroke-width="2.2"/>` : `<path d="M${cx},${cy} L${f(p0[0])},${f(p0[1])} A${R},${R} 0 ${big} 1 ${f(p1[0])},${f(p1[1])} Z" fill="${FILLS[i % FILLS.length]}" stroke="${INK}" stroke-width="2.2" stroke-linejoin="round"/>`);
+      const mid = (a0 + a1) / 2;
+      const lx = cx + (R + 34) * Math.cos(mid);
+      const ly = cy + (R + 26) * Math.sin(mid);
+      const pct = c.showValues === false ? '' : ` ${fmt(unitS === '%' ? d.v : Math.round((d.v / total) * 1000) / 10)}%`;
+      out.push(txt(lx, ly, `${d.name}${pct}`, 21, Math.cos(mid) > 0.25 ? 'start' : Math.cos(mid) < -0.25 ? 'end' : 'middle'));
+      a0 = a1;
+    });
+    if (title) out.push(txt(W / 2, 24, title, 24, 'middle', 'bold'));
+    return wrap(out.join(''), W, H);
+  }
+  // biểu đồ cột
+  const H = 400 + top - 20;
+  const L = 70;
+  const B = H - 70;
+  const plotW = W - L - 30;
+  const max = Math.max(...data.map((d) => d.v)) || 1;
+  const step = niceStep(0, max * 1.05);
+  const yMax = Math.ceil((max * 1.02) / step) * step;
+  const Y = (v: number) => B - (v / yMax) * (B - top - 10);
+  for (let v = 0; v <= yMax + 1e-9; v += step) {
+    out.push(`<line x1="${L}" y1="${f(Y(v))}" x2="${L + plotW}" y2="${f(Y(v))}" stroke="${v === 0 ? INK : '#e5e7eb'}" stroke-width="${v === 0 ? 2.4 : 1.2}"/>`);
+    out.push(txt(L - 10, Y(v), fmt(v), 19, 'end'));
+  }
+  out.push(`<line x1="${L}" y1="${top - 4}" x2="${L}" y2="${B}" stroke="${INK}" stroke-width="2.4"/>`);
+  const bw = plotW / data.length;
+  data.forEach((d, i) => {
+    const x = L + bw * i + bw * 0.18;
+    out.push(`<rect x="${f(x)}" y="${f(Y(d.v))}" width="${f(bw * 0.64)}" height="${f(B - Y(d.v))}" fill="${FILLS[i % FILLS.length]}" stroke="${INK}" stroke-width="2"/>`);
+    if (c.showValues !== false) out.push(txt(x + bw * 0.32, Y(d.v) - 13, fmt(d.v), 19));
+    out.push(txt(x + bw * 0.32, B + 24, d.name, 20));
+  });
+  if (unitS && unitS !== '%') out.push(txt(L, top - 18, `(${unitS})`, 18, 'start'));
+  if (title) out.push(txt(W / 2, 24, title, 24, 'middle', 'bold'));
+  return wrap(out.join(''), W, H);
+}
+
 function wrap(body: string, w: number, h: number): SvgImage {
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#ffffff"/>${body}</svg>`, w, h };
 }
 
 export function specToSvg(spec: Record<string, unknown>): SvgImage {
-  return spec.graph ? graph(spec) : geometry(spec);
+  return spec.chart ? chart(spec) : spec.graph ? graph(spec) : geometry(spec);
 }
 
 /** SVG → PNG (nền trắng, nét mịn: dựng ở gấp 3 lần kích thước) */
