@@ -25,7 +25,7 @@ const loadSize = (src: string) =>
 
 /** Dựng câu lệnh: cảnh thật, không chữ, bố cục rõ để vẽ mô hình lên trên */
 export const buildPrompt = (scene: string) =>
-  `Ảnh chụp thực tế, chân thực, ánh sáng tự nhiên, độ nét cao. ${scene.trim()} Bố cục thoáng, các vật thể chính nhìn rõ toàn bộ. Tuyệt đối không có chữ, số, ký hiệu, logo, mũi tên hay đường kẻ trên ảnh.`;
+  `Ảnh chụp thực tế, chân thực, ánh sáng tự nhiên, độ nét cao. ${scene.trim()} Bố cục thoáng, các vật thể chính nhìn rõ toàn bộ. Máy ảnh đặt ngang tầm thấp, chụp chính diện từ phía bên (góc nhìn orthographic gần như 2D, không phối cảnh xiên, không nghiêng máy): đường chân trời và mặt đất nằm ngang tuyệt đối, song song với cạnh trên và cạnh dưới của khung hình; các vật thẳng đứng (cây, cột, tường) vuông góc với mặt đất; mọi vật đứng trên cùng một đường nền nằm ngang. Tuyệt đối không có chữ, số, ký hiệu, logo, mũi tên hay đường kẻ trên ảnh.`;
 
 export async function generateScene(scene: string, signal?: AbortSignal): Promise<{ src: string; w: number; h: number }> {
   const key = readApiKey().trim();
