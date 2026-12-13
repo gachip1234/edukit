@@ -9,6 +9,7 @@ const TOOL_COMPONENTS: Record<ToolId, React.LazyExoticComponent<React.ComponentT
   'hinh-phang': lazy(() => import('../App')),
   'hinh-khong-gian': lazy(() => import('../tools/toan/hinh-khong-gian/SolidApp')),
   'hinh-thuc-te': lazy(() => import('../tools/toan/hinh-thuc-te/HinhThucTeApp')),
+  'co-mai-linh': lazy(() => import('../tools/toan/co-mai-linh/CoMaiLinhApp')),
   'tao-de-kiem-tra': lazy(() => import('../tools/dung-chung/tao-de-kiem-tra/ExamApp')),
 };
 

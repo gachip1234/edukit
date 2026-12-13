@@ -13,6 +13,15 @@ export const ToolThumb: React.FC<{ id: ToolId; className?: string }> = ({ id, cl
         <path d="M60 48L130 112H60M60 48l70 64" strokeDasharray="7 6" />
         <path d="M60 104h8v8" />
       </>
+    ) : id === 'co-mai-linh' ? (
+      <>
+        <circle cx="70" cy="58" r="26" />
+        <path d="M44 56c0-30 52-30 52 0M46 60c-6 18-4 34 4 40M94 60c6 18 4 34-4 40" strokeLinecap="round" />
+        <path d="M30 140c4-26 20-38 40-38s36 12 40 38" />
+        <path d="M62 66c4 4 12 4 16 0" strokeLinecap="round" />
+        <path d="M120 22h80a10 10 0 0 1 10 10v44a10 10 0 0 1-10 10h-48l-18 16v-16h-14a10 10 0 0 1-10-10V32a10 10 0 0 1 10-10z" />
+        <path d="M136 46h18M145 37v18M164 46h20M138 66h44" strokeLinecap="round" />
+      </>
     ) : id === 'tao-de-kiem-tra' ? (
       <>
         <path d="M50 10h95l30 30v100H50z" />

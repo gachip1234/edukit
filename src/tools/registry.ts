@@ -10,7 +10,7 @@ import suArt from '../app/art/lich-su-dia-li.svg';
 import chungArt from '../app/art/dung-chung.svg';
 
 export type SubjectId = 'toan' | 'khoa-hoc-tu-nhien' | 'tin-hoc' | 'lich-su-dia-li' | 'dung-chung';
-export type ToolId = 'hinh-phang' | 'hinh-khong-gian' | 'hinh-thuc-te' | 'tao-de-kiem-tra';
+export type ToolId = 'hinh-phang' | 'hinh-khong-gian' | 'hinh-thuc-te' | 'co-mai-linh' | 'tao-de-kiem-tra';
 
 export interface Subject {
   id: SubjectId;
@@ -114,6 +114,14 @@ export const TOOLS: ToolInfo[] = [
     name: 'Hình thực tế',
     summary: 'Ảnh đời thực + mô hình toán',
     description: 'Ảnh cảnh thực tế (AI tạo, ảnh tải lên hoặc cảnh vẽ sẵn) kèm tam giác, góc, số đo vẽ chồng lên: đo chiều cao cây, tòa nhà, bề rộng sông, thang dựa tường.',
+    isNew: true,
+  },
+  {
+    id: 'co-mai-linh',
+    subject: 'toan',
+    name: 'Cô Mai Linh',
+    summary: 'Cô giáo 3D giải Toán 6–9, biết nói',
+    description: 'Trợ lí AI hình cô giáo 3D trả lời câu hỏi Toán lớp 6–9 theo sách Kết nối tri thức: nói bằng giọng Gemini, viết lời giải từng bước có công thức. Hỏi bằng chữ hoặc giọng nói, chạy tốt trên điện thoại.',
     isNew: true,
   },
   {

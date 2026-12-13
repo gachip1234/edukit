@@ -1,0 +1,14 @@
+co-mai-linh.glb — mô hình 3D của công cụ "Cô Mai Linh" (EduKit)
+
+Nguồn: VRM1_Constraint_Twist_Sample.vrm trong kho pixiv/three-vrm
+https://github.com/pixiv/three-vrm (packages/three-vrm/examples/models)
+(c) 2022 pixiv Inc.
+
+Giấy phép ghi trong tệp (VRM 1.0 meta):
+- avatarPermission: everyone
+- commercialUsage: corporation
+- allowRedistribution: true
+- modification: allowModificationRedistribution
+- creditNotation: unnecessary
+
+Thay đổi so với bản gốc: nén lại ảnh vân bề mặt để tệp nhẹ hơn (10,7 MB → 4,8 MB).
