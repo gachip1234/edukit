@@ -57,13 +57,24 @@ function syllables(mouth: () => Mouth | null) {
   };
 }
 
-/** Giọng tiếng Việt có sẵn trong máy (dự phòng khi Gemini không đọc được). */
-export function browserSpeaker(mouth: () => Mouth | null): Speaker & { readonly can: boolean } {
+/** Chọn giọng nữ tiếng Việt; chỉ có giọng nam (ví dụ Microsoft An, NamMinh) thì trả về null. */
+export function pickFemaleVoice<T extends { name: string }>(voices: T[]): T | null {
+  for (const p of [/hoai/i, /linh/i, /google/i, /female|nữ/i]) {
+    const found = voices.find((v) => p.test(v.name));
+    if (found) return found;
+  }
+  return voices.find((v) => !/namminh|\ban\b|\bmale\b/i.test(v.name)) ?? null;
+}
+
+/** Giọng nữ tiếng Việt có sẵn trong máy (dự phòng khi Gemini không đọc được). */
+export function browserSpeaker(mouth: () => Mouth | null, onMaleOnly?: () => void): Speaker & { readonly can: boolean } {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
   let voice: SpeechSynthesisVoice | null = null;
+  let maleOnly = false;
   const pick = () => {
     const vs = synth?.getVoices().filter((v) => /^vi/i.test(v.lang)) ?? [];
-    voice = vs.find((v) => /linh|hoai|female|nữ|google/i.test(v.name)) || vs[0] || null;
+    voice = pickFemaleVoice(vs);
+    maleOnly = !voice && vs.length > 0;
   };
   pick();
   synth?.addEventListener?.('voiceschanged', pick);
@@ -80,13 +91,18 @@ export function browserSpeaker(mouth: () => Mouth | null): Speaker & { readonly 
       if (!synth) return;
       if (!voice) pick();
       synth.cancel();
+      // Không để cô đọc bằng giọng nam: chỉ hiện chữ
+      if (maleOnly) {
+        onMaleOnly?.();
+        return;
+      }
       const parts = sentences(text);
       parts.forEach((s, i) => {
         const u = new SpeechSynthesisUtterance(s);
         if (voice) u.voice = voice;
         u.lang = voice?.lang || 'vi-VN';
         u.rate = 0.98;
-        u.pitch = 1.12;
+        u.pitch = 1.2;
         u.onstart = () => {
           speaking = true;
           m.start();

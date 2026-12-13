@@ -102,7 +102,9 @@ const CoMaiLinhApp: React.FC = () => {
   useEffect(() => {
     const mouth = () => avatarRef.current;
     if (!speakerRef.current) {
-      const fb = browserSpeaker(mouth);
+      const fb = browserSpeaker(mouth, () => {
+        setToast('Máy này chỉ có giọng Việt nam nên cô không đọc. Nhập khóa Gemini hoặc mở bằng Microsoft Edge để nghe giọng nữ.');
+      });
       speakerRef.current = geminiSpeaker(mouth, fb, () => {
         if (warnedRef.current || !readApiKey()) return;
         warnedRef.current = true;
