@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY common.py soan.py giong.py soat_tieng.py dung.py tao_video.py server.py drive.py doc_de.py ve_hinh.py minh_hoa.py tinh.py han_muc.py goi_google.py hieu_ung.py ./
+COPY *.py ./
 COPY assets/stickers ./assets/stickers
 ENV PYTHONUTF8=1
 CMD exec uvicorn server:app --host 0.0.0.0 --port ${PORT:-8080}

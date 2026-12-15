@@ -1,0 +1,11 @@
+# "Nền" nặng của máy chủ (LaTeX, ffmpeg, thư viện Python). Chỉ dựng lại khi tệp này hoặc requirements.txt đổi.
+# cloudbuild.yaml tự đặt tên theo mã băm của hai tệp đó nên không phải nhớ dựng tay.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential pkg-config libcairo2-dev libpango1.0-dev ffmpeg \
+    texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-lang-other texlive-fonts-recommended \
+    cm-super dvisvgm \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt

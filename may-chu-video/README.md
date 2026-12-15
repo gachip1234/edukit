@@ -57,7 +57,22 @@ bash trien_khai.sh
 3. https://github.com/gachip1234/edukit/actions/workflows/deploy.yml > **Run workflow**, đợi dấu xanh.
 4. Mở https://edukit.io.vn/video/ , đăng nhập email quản trị, nhập email giáo viên ở ô "Giáo viên được cấp quyền".
 
-## Cập nhật sau này
+## Cập nhật tự động khi push (nên dùng)
+
+Chạy MỘT LẦN trong Cloud Shell (cần đã chạy `trien_khai.sh`):
+
+```bash
+cd ~/edukit && git pull && bash may-chu-video/cai_tu_dong.sh
+```
+
+Script dựng "nền" nặng một lần (khoảng 10 phút), rồi tạo trình kích hoạt: từ đó mỗi lần push thay đổi trong
+`may-chu-video/` lên `main`, Google tự dựng (1 đến 2 phút) và đổi hình ảnh của dịch vụ `edukit-video`.
+Nếu script báo chưa nối được GitHub, mở đường link nó in ra, kết nối kho `gachip1234/edukit` rồi chạy lại.
+Xem tiến độ ở Cloud Build > Lịch sử. Cài đặt (biến môi trường, ổ lưu trữ, CPU/RAM) vẫn do `trien_khai.sh` quản lý;
+đổi các cài đặt đó thì chạy lại `trien_khai.sh`.
+
+## Cập nhật bằng tay
+
 
 ```bash
 cd ~/edukit && git pull && cd may-chu-video && bash trien_khai.sh

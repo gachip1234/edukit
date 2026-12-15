@@ -1,0 +1,47 @@
+# Tự dựng và triển khai máy chủ video khi có mã mới trong may-chu-video/ trên nhánh main.
+# Chỉ thay hình ảnh (image) của dịch vụ; biến môi trường, ổ lưu trữ, CPU/RAM giữ nguyên như đã cài bằng trien_khai.sh.
+steps:
+  # 1. Nền: dùng lại nếu đã có, chưa có (hoặc requirements/Dockerfile.base đã đổi) thì dựng và đẩy lên
+  - id: nen
+    name: gcr.io/cloud-builders/docker
+    dir: may-chu-video
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        TAG=$$(cat Dockerfile.base requirements.txt | sha256sum | cut -c1-12)
+        BASE=asia-southeast1-docker.pkg.dev/$PROJECT_ID/edukit/video-nen:$$TAG
+        if docker manifest inspect "$$BASE" >/dev/null 2>&1; then
+          echo "Dùng lại nền $$BASE"
+        else
+          docker build -f Dockerfile.base -t "$$BASE" .
+          docker push "$$BASE"
+        fi
+        echo "$$BASE" > /workspace/nen.txt
+  # 2. Mã máy chủ đặt lên nền
+  - id: ma
+    name: gcr.io/cloud-builders/docker
+    dir: may-chu-video
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        IMG=asia-southeast1-docker.pkg.dev/$PROJECT_ID/edukit/video:$BUILD_ID
+        docker build -f Dockerfile.app --build-arg BASE="$$(cat /workspace/nen.txt)" -t "$$IMG" .
+        docker push "$$IMG"
+  # 3. Đổi sang hình ảnh mới
+  - id: trien-khai
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - edukit-video
+      - --region=asia-southeast1
+      - --image=asia-southeast1-docker.pkg.dev/$PROJECT_ID/edukit/video:$BUILD_ID
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+timeout: 3000s
