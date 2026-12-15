@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API, call, setToken, upload, type Config, type Job, type Scene, type User } from './api'
 import MathText from './MathText'
@@ -150,12 +151,14 @@ export default function VideoTool() {
     setReading(false)
   }
 
-  // các đề nhiều bài đang có trong danh sách: bài nhóm theo mã đề, theo thứ tự bài
+  // mỗi đề nhiều bài một ngăn riêng, mới nhất ở trên; bài làm riêng lẻ và video ghép có ngăn riêng
   const exams = Object.entries(
-    jobs.reduce<Record<string, Job[]>>((all, item) => (item.group ? { ...all, [item.group]: [...(all[item.group] ?? []), item] } : all), {}),
+    jobs.reduce<Record<string, Job[]>>((all, item) => (item.group && !item.merged ? { ...all, [item.group]: [...(all[item.group] ?? []), item] } : all), {}),
   )
     .map(([group, parts]) => [group, [...parts].sort((a, b) => (a.part ?? 0) - (b.part ?? 0))] as const)
-    .filter(([, parts]) => parts.length > 1)
+    .sort(([, a], [, b]) => b[0].created.localeCompare(a[0].created))
+  const singles = jobs.filter((item) => !item.group && !item.merged)
+  const merged = jobs.filter((item) => item.merged)
 
   const chosen = list.filter((item) => item.on)
   const texts = list.length ? chosen.map((item) => item.text) : [problem]
@@ -205,6 +208,20 @@ export default function VideoTool() {
       reveal()
     })
 
+  const removeJobs = (items: Job[], what: string) => {
+    const ids = items.filter((item) => !RUNNING.includes(item.status)).map((item) => item.id)
+    if (!ids.length || !window.confirm(`Xóa ${what}? Việc này không hoàn tác được (bản đã lưu trên Drive thì vẫn còn).`)) return
+    return run(async () => {
+      for (const id of ids) await call(`/jobs/${id}`, 'DELETE')
+      setPicked((old) => old.filter((id) => !ids.includes(id)))
+      if (job && ids.includes(job.id)) {
+        setJob(null)
+        setScenes([])
+      }
+      await refresh()
+    })
+  }
+
   const mergeJobs = (ids: string[]) =>
     run(async () => {
       const created = await call<{ id: string }>('/merge', 'POST', { jobs: ids })
@@ -218,6 +235,48 @@ export default function VideoTool() {
 
   const edit = (index: number, patch: Partial<Scene>) =>
     setScenes(scenes.map((scene, i) => (i === index ? { ...scene, ...patch } : scene)))
+
+  const jobRow = (item: Job) => (
+    <li key={item.id} className="flex items-start gap-1.5">
+      {item.status === 'xong' && !item.merged ? (
+        <input
+          type="checkbox"
+          className="mt-4 size-5 shrink-0 accent-violet-600"
+          checked={picked.includes(item.id)}
+          onChange={(e) => setPicked(e.target.checked ? [...picked, item.id] : picked.filter((id) => id !== item.id))}
+          aria-label={`Chọn để ghép: ${item.label || item.title}`}
+        />
+      ) : (
+        <span className="w-5 shrink-0" />
+      )}
+      <button
+        type="button"
+        className={`min-w-0 flex-1 rounded-xl border bg-white p-3 text-left text-sm hover:border-blue-400 ${job?.id === item.id ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}
+        onClick={() => open(item.id)}
+        aria-label={`${STATUS[item.status]}: ${item.title}`}
+      >
+        <span className="line-clamp-2 break-words">
+          {item.label && <b className="mr-1 text-violet-700">{item.label} ·</b>}
+          <MathText text={item.title} />
+        </span>
+        <span className="mt-1.5 flex items-center justify-between gap-2">
+          <Chip status={item.status} />
+          <span className="text-xs text-slate-400">{item.created.slice(5)}</span>
+        </span>
+      </button>
+      {!RUNNING.includes(item.status) && (
+        <button
+          type="button"
+          className="mt-2 flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+          onClick={() => void removeJobs([item], 'bài này')}
+          aria-label={`Xóa: ${item.label || item.title}`}
+          title="Xóa bài này"
+        >
+          <Trash2 size={16} />
+        </button>
+      )}
+    </li>
+  )
 
   if (!API)
     return (
@@ -444,56 +503,48 @@ export default function VideoTool() {
             <section className={card}>
               <h2 className="mb-2 font-bold">Video của tôi</h2>
               {!jobs.length && <p className="text-sm text-slate-500">Chưa có video nào.</p>}
-              {exams.map(([group, parts]) => {
-                const ready = parts.filter((item) => item.status === 'xong')
-                return (
-                  <div key={group} className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-violet-50 p-2.5 text-sm">
-                    <span>
-                      Đề {parts.length} bài, xong {ready.length}
-                    </span>
-                    <button
-                      type="button"
-                      className="min-h-9 rounded-lg bg-violet-600 px-3 font-semibold text-white disabled:opacity-40"
-                      disabled={busy || ready.length < 2}
-                      onClick={() => void mergeJobs(ready.map((item) => item.id))}
-                    >
-                      {ready.length === parts.length ? 'Ghép cả đề' : `Ghép ${ready.length} bài đã xong`}
-                    </button>
+              <div className="max-h-[65vh] space-y-3 overflow-y-auto">
+                {exams.map(([group, parts]) => {
+                  const ready = parts.filter((item) => item.status === 'xong')
+                  const stamp = parts[0].created
+                  return (
+                    <div key={group} className="rounded-xl border border-violet-200 bg-violet-50/40 p-2">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1 text-sm">
+                        <b className="text-violet-800">
+                          Đề lúc {stamp.slice(11)} · {stamp.slice(8, 10)}/{stamp.slice(5, 7)}
+                          <span className="ml-1 font-normal text-slate-500">
+                            ({parts.length} bài, xong {ready.length})
+                          </span>
+                        </b>
+                        <button type="button" className="min-h-9 px-1 text-xs text-red-600" onClick={() => void removeJobs(parts, `cả đề này (${parts.length} bài)`)}>
+                          Xóa cả đề
+                        </button>
+                      </div>
+                      <ul className="space-y-2">{parts.map(jobRow)}</ul>
+                      <button
+                        type="button"
+                        className="mt-2 min-h-10 w-full rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white disabled:opacity-40"
+                        disabled={busy || ready.length < 2}
+                        onClick={() => void mergeJobs(ready.map((item) => item.id))}
+                      >
+                        {ready.length === parts.length ? 'Ghép cả đề thành một video' : `Ghép ${ready.length} bài đã xong`}
+                      </button>
+                    </div>
+                  )
+                })}
+                {singles.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 p-2">
+                    <p className="mb-2 px-1 text-sm font-semibold text-slate-600">Bài làm riêng lẻ</p>
+                    <ul className="space-y-2">{singles.map(jobRow)}</ul>
                   </div>
-                )
-              })}
-              <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
-                {jobs.map((item) => (
-                  <li key={item.id} className="flex items-start gap-2">
-                    {item.status === 'xong' && !item.merged ? (
-                      <input
-                        type="checkbox"
-                        className="mt-4 size-5 shrink-0 accent-violet-600"
-                        checked={picked.includes(item.id)}
-                        onChange={(e) => setPicked(e.target.checked ? [...picked, item.id] : picked.filter((id) => id !== item.id))}
-                        aria-label={`Chọn để ghép: ${item.label || item.title}`}
-                      />
-                    ) : (
-                      <span className="w-5 shrink-0" />
-                    )}
-                    <button
-                      type="button"
-                      className={`min-w-0 flex-1 rounded-xl border p-3 text-left text-sm hover:border-blue-400 ${job?.id === item.id ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}
-                      onClick={() => open(item.id)}
-                      aria-label={`${STATUS[item.status]}: ${item.title}`}
-                    >
-                      <span className="line-clamp-2 break-words">
-                        {item.merged && <b className="mr-1 text-violet-700">Video ghép ·</b>}
-                        <MathText text={item.title} />
-                      </span>
-                      <span className="mt-1.5 flex items-center justify-between gap-2">
-                        <Chip status={item.status} />
-                        <span className="text-xs text-slate-400">{item.created.slice(5)}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                )}
+                {merged.length > 0 && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-2">
+                    <p className="mb-2 px-1 text-sm font-semibold text-emerald-800">Video đã ghép</p>
+                    <ul className="space-y-2">{merged.map(jobRow)}</ul>
+                  </div>
+                )}
+              </div>
               {picked.length > 0 && (
                 <div className="mt-3 rounded-xl bg-violet-50 p-3 text-sm">
                   <p>Đã chọn {picked.length} video. Chọn từ 2 video để ghép theo thứ tự bài.</p>
@@ -509,6 +560,7 @@ export default function VideoTool() {
               )}
             </section>
             {user.admin && <Teachers />}
+            {user.admin && <TeacherVideos />}
           </aside>
         </div>
       )}
@@ -541,6 +593,69 @@ function Teachers() {
         </button>
         <span className="text-sm text-slate-500">{note}</span>
       </div>
+    </section>
+  )
+}
+
+function TeacherVideos() {
+  const [rows, setRows] = useState<Job[] | null>(null)
+  const [note, setNote] = useState('')
+  const load = useCallback(async () => {
+    try {
+      setRows(await call<Job[]>('/admin/jobs'))
+    } catch (e) {
+      setNote((e as Error).message)
+    }
+  }, [])
+  const copy = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setNote('Đã sao chép liên kết Drive.')
+    } catch {
+      window.prompt('Sao chép liên kết này:', url)
+    }
+  }
+  return (
+    <section className={card}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="font-bold">Video của giáo viên</h2>
+        <button type="button" className="min-h-9 text-sm font-semibold text-blue-700" onClick={() => void load()}>
+          {rows ? 'Làm mới' : 'Xem danh sách'}
+        </button>
+      </div>
+      {note && <p className="mb-2 text-xs text-slate-500">{note}</p>}
+      {rows && !rows.length && <p className="text-sm text-slate-500">Chưa có video của giáo viên nào.</p>}
+      <ul className="max-h-[50vh] space-y-2 overflow-y-auto">
+        {rows?.map((item) => (
+          <li key={item.id} className="rounded-xl border border-slate-200 p-2.5 text-sm">
+            <p className="truncate text-xs text-slate-500">{item.owner}</p>
+            <p className="line-clamp-2 break-words">
+              {item.label && <b className="mr-1">{item.label} ·</b>}
+              <MathText text={item.title} />
+            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <Chip status={item.status} />
+              {item.drive_url ? (
+                <>
+                  <button type="button" className="min-h-9 rounded-lg bg-blue-50 px-2.5 text-xs font-semibold text-blue-700" onClick={() => void copy(item.drive_url!)}>
+                    Lấy link Drive
+                  </button>
+                  <a className="text-xs text-blue-700 underline" href={item.drive_url} target="_blank" rel="noreferrer">
+                    Mở
+                  </a>
+                </>
+              ) : (
+                item.status === 'xong' && <span className="text-xs text-slate-400">Chưa có bản trên Drive</span>
+              )}
+              {item.download && (
+                <a className="text-xs text-blue-700 underline" href={API + item.download}>
+                  Tải
+                </a>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

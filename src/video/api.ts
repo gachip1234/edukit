@@ -19,6 +19,7 @@ export type Job = {
   group?: string // mã đề nhiều bài
   label?: string // "Bài 2"
   part?: number
+  owner?: string // chỉ có trong danh sách của quản trị viên
   merged?: boolean // video ghép từ nhiều bài
   script?: { scenes: Scene[] }
   review_notes?: string

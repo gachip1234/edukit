@@ -264,7 +264,7 @@ for path in JOBS.glob("*/job.json"):
         update(path.parent.name, status="loi", started=None, error="Máy chủ khởi động lại, hãy tạo lại.")
 
 app = FastAPI()
-app.add_middleware(CORSMiddleware, allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"],
+app.add_middleware(CORSMiddleware, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Authorization", "Content-Type"],
                    allow_origins=os.environ.get("ALLOWED_ORIGIN", "http://localhost:5173").split(","))
 
 
@@ -368,12 +368,23 @@ def create(body: NewJob, user=Depends(current_user)):
 @app.get("/jobs")
 def list_jobs(user=Depends(current_user)):
     mine = [(p.parent.name, m) for p in JOBS.glob("*/job.json") if (m := read_json(p))["owner"] == user["email"]]
-    return [view(i, m) for i, m in sorted(mine, key=lambda x: x[1]["created"], reverse=True)[:30]]
+    return [view(i, m) for i, m in sorted(mine, key=lambda x: x[1]["created"], reverse=True)[:80]]
 
 
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str, user=Depends(current_user)):
     return view(job_id, load(job_id, user), full=True)
+
+
+@app.delete("/jobs/{job_id}")
+def delete_job(job_id: str, user=Depends(current_user)):
+    """Xóa một bài (chờ duyệt, đã xong hoặc lỗi) cùng tệp của nó. Bản đã lưu trên Drive không bị xóa."""
+    meta = load(job_id, user)
+    if meta["status"] in ("cho_soan", "dang_soan", "cho_dung", "dang_dung"):
+        raise HTTPException(409, "Bài đang được xử lý, chưa xóa được. Hãy đợi xong.")
+    with lock:
+        shutil.rmtree(JOBS / job_id, ignore_errors=True)
+    return {"ok": True}
 
 
 class SceneEdit(BaseModel):
@@ -412,6 +423,13 @@ def download(job_id: str, expires: int, sig: str):
     if not re.fullmatch(r"[0-9a-f]{16}", job_id) or expires < time.time() or not hmac.compare_digest(sig, sign(job_id, expires)):
         raise HTTPException(403, "Liên kết tải đã hết hạn, hãy tải lại trang.")
     return FileResponse(JOBS / job_id / "video.mp4", media_type="video/mp4", filename=f"video-toan-{job_id}.mp4")
+
+
+@app.get("/admin/jobs")
+def admin_jobs(user=Depends(admin_only)):
+    """Video của các giáo viên khác, kèm liên kết Drive (thư mục của quản trị viên) để xem lại."""
+    rows = [(p.parent.name, m) for p in JOBS.glob("*/job.json") if (m := read_json(p)) and m["owner"] != user["email"]]
+    return [{**view(i, m), "owner": m["owner"]} for i, m in sorted(rows, key=lambda x: x[1]["created"], reverse=True)[:100]]
 
 
 class Merge(BaseModel):
