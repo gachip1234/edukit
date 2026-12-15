@@ -13,6 +13,28 @@ def duration(path):
     return float(json.loads(out)["format"]["duration"])
 
 
+def video_length(path):
+    """Độ dài riêng của luồng hình (khác độ dài âm thanh: âm do Manim xuất ra thường ngắn hơn hình vài giây)."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True).stdout.strip()
+    return float(out)
+
+
+def align(source, target):
+    """Chép video, giữ nguyên hình, kéo dài hoặc cắt âm thanh cho đúng bằng độ dài hình.
+    Nếu không làm thế, âm của bài sau sẽ chạy sớm hơn hình đúng bằng phần âm bị hụt của bài trước."""
+    length = video_length(source)
+    has_audio = bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                                     "-of", "csv=p=0", str(source)], capture_output=True, text=True).stdout.strip())
+    if has_audio:
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+               "-af", "apad", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{length:.6f}", str(target)]
+    else:  # hình không có tiếng: thêm âm im lặng để các đoạn cùng cấu trúc
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+               "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{length:.6f}", str(target)]
+    subprocess.run(cmd, check=True)
+
+
 def stamp(t):
     ms = int(round(t * 1000))
     h, ms = divmod(ms, 3600000)
@@ -44,10 +66,15 @@ def merge(out, parts):
     """parts: danh sách (tên chương, thư mục bài đã có video.mp4 và video.srt)."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    times = [duration(Path(folder) / "video.mp4") for _, folder in parts]
+    # mỗi bài: âm thanh khớp đúng độ dài hình rồi mới nối, để âm bài sau không lệch
+    fixed = []
+    for n, (_, folder) in enumerate(parts):
+        target = out / f"doan_{n}.mp4"
+        align(Path(folder) / "video.mp4", target)
+        fixed.append(target)
+    times = [duration(path) for path in fixed]
     listing = out / "danh_sach.txt"
-    listing.write_text("".join(f"file '{(Path(folder) / 'video.mp4').resolve().as_posix()}'\n" for _, folder in parts),
-                       encoding="utf-8")
+    listing.write_text("".join(f"file '{path.resolve().as_posix()}'\n" for path in fixed), encoding="utf-8")
     meta, start = [";FFMETADATA1"], 0.0
     for (name, _), length in zip(parts, times):
         meta += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={int(start * 1000)}", f"END={int((start + length) * 1000)}",
@@ -72,6 +99,8 @@ def merge(out, parts):
             n += len(blocks)
         offset += length
     (out / "video.srt").write_text("\n".join(srt), encoding="utf-8")
+    for path in fixed:  # đoạn tạm đã nối xong
+        path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
