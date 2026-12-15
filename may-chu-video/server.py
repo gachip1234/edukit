@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
@@ -38,6 +39,7 @@ ADMIN = os.environ.get("ADMIN_EMAIL", "").lower()
 DEV_LOGIN = os.environ.get("DEV_LOGIN", "").lower()  # chỉ có tác dụng với yêu cầu từ chính máy này
 SECRET = os.environ.get("APP_SECRET") or secrets.token_hex(32)
 QUALITY = os.environ.get("VIDEO_QUALITY", "qh")
+SELF_URL = os.environ.get("SELF_URL", "")  # địa chỉ của chính máy chủ trên Cloud Run
 USAGE = DATA / "usage.json"  # lượt đã dùng trong ngày
 # nơi dựng tạm: ổ cục bộ. Không dùng %TEMP% của Windows vì dvisvgm (MiKTeX) không đổi được công thức ở đó
 WORK = Path(os.environ.get("WORK_DIR", HERE / "tmp")).resolve()
@@ -103,7 +105,7 @@ def admin_only(user=Depends(current_user)):
 
 # ------------------------------------------------------------------ ước lượng thời gian
 def stats():
-    return read_json(DATA / "stats.json", {"soan": 100.0, "video": 420.0})
+    return read_json(DATA / "stats.json", {"soan": 100.0, "video": 900.0})
 
 
 def record(stage, seconds):
@@ -234,7 +236,19 @@ def enqueue(job_id, stage):
     work.put((job_id, stage))
 
 
+def keep_awake():
+    """Cloud Run được phép tắt máy khi không có yêu cầu, dù video đang dựng dở. Còn việc thì tự gọi mình."""
+    while True:
+        time.sleep(60)
+        if pending and SELF_URL:
+            try:
+                urllib.request.urlopen(f"{SELF_URL}/config", timeout=20).close()
+            except OSError as e:
+                print("Không tự gọi được:", e, flush=True)
+
+
 threading.Thread(target=worker, daemon=True).start()
+threading.Thread(target=keep_awake, daemon=True).start()
 # việc đang dở khi máy chủ khởi động lại: báo lỗi để giáo viên bấm làm lại
 for path in JOBS.glob("*/job.json"):
     if read_json(path)["status"] in ("cho_soan", "dang_soan", "cho_dung", "dang_dung"):
@@ -263,7 +277,7 @@ def view(job_id, meta, full=False):
     out = {k: meta.get(k) for k in ("status", "step", "title", "created", "error", "warning", "drive_url")}
     out["id"] = job_id
     out["eta"] = eta(job_id)
-    if meta["status"] == "xong":
+    if meta["status"] == "xong" and (JOBS / job_id / "video.mp4").exists():  # tệp có thể đã được dọn
         expires = int(time.time()) + 3600
         out["download"] = f"/jobs/{job_id}/video?expires={expires}&sig={sign(job_id, expires)}"
     if full and (JOBS / job_id / "script.json").exists():

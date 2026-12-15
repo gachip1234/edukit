@@ -380,13 +380,15 @@ export default function VideoTool() {
                     </>
                   )}
                   {job.error && <p className="mt-2 text-sm text-red-700">{job.error}</p>}
-                  {job.status === 'xong' && job.download && (
+                  {job.status === 'xong' && (
                     <div className="mt-3 space-y-3">
-                      <video className="aspect-video w-full rounded-xl bg-black" controls playsInline src={API + job.download} />
+                      {job.download && <video className="aspect-video w-full rounded-xl bg-black" controls playsInline src={API + job.download} />}
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-                        <a className={primary} href={API + job.download}>
-                          ⬇ Tải video xuống
-                        </a>
+                        {job.download && (
+                          <a className={primary} href={API + job.download}>
+                            ⬇ Tải video xuống
+                          </a>
+                        )}
                         {job.drive_url && (
                           <a className="text-center text-sm text-blue-700 underline" href={job.drive_url} target="_blank" rel="noreferrer">
                             Mở trên Google Drive

@@ -4,6 +4,7 @@ import os
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
 
@@ -18,6 +19,9 @@ def upload(path, name, teacher_email):
         meta["parents"] = [os.environ["DRIVE_FOLDER_ID"]]
     file = service.files().create(body=meta, media_body=MediaFileUpload(str(path), mimetype="video/mp4", resumable=True),
                                   fields="id,webViewLink").execute()
-    service.permissions().create(fileId=file["id"], sendNotificationEmail=False,
-                                 body={"type": "user", "role": "reader", "emailAddress": teacher_email}).execute()
+    try:
+        service.permissions().create(fileId=file["id"], sendNotificationEmail=False,
+                                     body={"type": "user", "role": "reader", "emailAddress": teacher_email}).execute()
+    except HttpError as e:  # ví dụ chủ Drive tự tạo video: đã là chủ tệp, không chia sẻ được cho chính mình
+        print("Không chia sẻ được trên Drive:", e, flush=True)
     return file["webViewLink"]
