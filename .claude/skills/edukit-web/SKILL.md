@@ -36,6 +36,7 @@ Quy trình: Gemini `gemini-3.1-pro-preview` (Vertex) soạn lời giải → ki�
 - `src/video/problems.ts` `splitExam`: tách đề theo "Bài/Câu n"; mọi câu có phương án A-D gộp thành MỘT mục "Phần trắc nghiệm" đứng đầu. Tối đa 7 bài tự luận + 1 phần trắc nghiệm (hằng `MAX_ESSAY`, `MAX_PARTS` ở `VideoTool.tsx`; máy chủ `MAX_PARTS=8` trong `server.py`).
 - Mỗi bài một job (một lượt video). Khi gửi nhiều bài, giao diện gửi `seq {group,i,n,label,prev,next}`; `soan.py` `sequence_note()` dặn AI nối mạch (chỉ bài đầu chào, chỉ bài cuối tạm biệt, bài giữa "sang bài tiếp"). Phần trắc nghiệm dùng `MCQ_NOTE` (mỗi câu 1-2 cảnh, tới 40 cảnh).
 - Ghép: `POST /merge {jobs:[id...]}` → job `merged=True`, bước hàng đợi `ghep` chạy `ghep.py` (ffmpeg nối `-c copy`, nếu lỗi thì mã hóa lại; có chương và phụ đề dời mốc). Không tốn lượt. Giao diện: ô chọn ở "Video của tôi" + nút "Ghép cả đề".
+- Hình học: `common.complete_ticks` tự thêm dấu bằng nhau cho đoạn còn thiếu (từ checks length_ratio=1/trung điểm). Neon lóe theo lời: scene `cues` [{say: cụm chép nguyên văn từ say, ids}], thời điểm ước bằng `common.cue_time` (chia theo số tiếng), `dung.py` `flash()` dùng updater theo `renderer.time` + tiếng ding. Test: `test_hinh.py`.
 - Đọc hình: `doc_de.py` PROMPT bắt ghi mọi dữ kiện hình vào đoạn "Theo hình vẽ", số nội suy ghi "khoảng"/"(đọc từ hình)".
 
 ## 4. Quy tắc an toàn (bắt buộc)

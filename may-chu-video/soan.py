@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from tinh import check_math
-from common import check_figure, prune_facts, read_options
+from common import check_figure, complete_ticks, prune_facts, read_options
 from goi_google import generate, make_client
 
 MODEL = os.environ.get("LLM_MODEL", "gemini-3.1-pro-preview")
@@ -86,6 +86,11 @@ class Problem(BaseModel):
     questions: list[Question]
 
 
+class Cue(BaseModel):
+    say: str  # cụm chữ chép NGUYÊN VĂN từ say, nơi giọng đọc nhắc tới hình
+    ids: list[str]  # đối tượng hình lóe neon đúng lúc đó
+
+
 class Scene(BaseModel):
     id: str
     part: str
@@ -96,6 +101,7 @@ class Scene(BaseModel):
     board: list[str]
     show: list[str]
     highlight: list[str]
+    cues: list[Cue]
     view: list[str]
     facts: list[str]
     bars: list[str]
@@ -148,7 +154,8 @@ Các cảnh không giải câu nào thì question="".
 - figure.points: tọa độ CHÍNH XÁC, đúng tỉ lệ đề cho. Tên điểm một chữ in hoa.
 - figure.objects: segment (2 điểm), polygon (từ 3 điểm, để tô nền), right_angle (3 điểm, đỉnh góc ở giữa),
   point (1 điểm, chỉ chấm điểm và tên, dùng khi điểm xuất hiện trước khi nối),
-  ticks (2 điểm, đánh dấu đoạn bằng nhau, count là số vạch). Đường kẻ thêm thì dashed=true.
+  ticks (2 điểm, đánh dấu MỘT đoạn, count là số vạch). Các đoạn bằng nhau thì MỖI đoạn một đối tượng ticks riêng, cùng count
+  (AB = CD thì có hai ticks, một trên AB một trên CD; nhóm bằng nhau khác dùng count khác). Đường kẻ thêm thì dashed=true.
 - figure.checks: khai báo MỌI tính chất hình phải thỏa (vuông góc, trung điểm, song song, thẳng hàng,
   length_ratio với points=[A,B,C,D] và value = AB/CD).
   THỨ TỰ điểm: right_angle=[cạnh, ĐỈNH, cạnh]; midpoint=[TRUNG ĐIỂM, đầu mút, đầu mút] (trung điểm đứng đầu);
@@ -163,7 +170,11 @@ Các cảnh không giải câu nào thì question="".
   board: 0 đến 3 dòng NGẮN ghi lên bảng ở cảnh đó (chỉ dòng mới). Mỗi dòng là LaTeX chế độ văn bản,
        công thức trong $...$, tiếng Việt có dấu viết trực tiếp, không dùng emoji, không dùng ký tự Unicode toán học,
        không xuống dòng bằng \\.
-  show: id các đối tượng hình bắt đầu xuất hiện ở cảnh này. highlight: id cần làm nổi trong cảnh này.
+  show: id các đối tượng hình bắt đầu xuất hiện ở cảnh này. highlight: luôn để [].
+  cues: các lần hình LÓE NEON đúng lúc giọng đọc nhắc tới nó (tối đa 4 mỗi cảnh, [] nếu cảnh không nhắc hình). Mỗi cue:
+       say = 2 đến 5 chữ ĐẦU của chỗ nhắc, chép NGUYÊN VĂN từ say của cảnh (đúng dấu, đúng chữ hoa);
+       ids = id các đối tượng đang được nhắc tới, ví dụ "A B bằng C D" thì ids là CẢ HAI ticks (và hai đoạn nếu muốn),
+       "góc vuông tại B" thì ids là right_angle đó, "tam giác ABC" thì polygon. Chỉ dùng id đã show.
   Hình phải xuất hiện dần theo lời giảng.
   mood: cảm xúc giọng đọc của cảnh. sticker: tư thế cú thầy giáo hợp với cảnh (cảnh đầu "chao", cảnh cuối "tam_biet",
        ra đáp số "tuyet_voi", lưu ý lỗi hay sai "chu_y"). bubble: câu cảm thán trong bong bóng thoại, tối đa 4 chữ
@@ -261,6 +272,7 @@ def main():
             "\n\nBẢN TRƯỚC:\n" + json.dumps(script, ensure_ascii=False) + "\n\nSỬA CÁC LỖI SAU:\n- " + "\n- ".join(errors))
         script = ask(client, prompt + extra, Script)
         prune_facts(script)
+        complete_ticks(script)
         errors = check_figure(script)
         if not errors:
             print("Soát lời giải...", flush=True)

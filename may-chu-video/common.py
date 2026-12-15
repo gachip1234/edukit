@@ -42,6 +42,56 @@ def spell(text):
                   lambda m: (", " if len(m.group()) > 3 else " ").join(LETTERS.get(c, c) for c in m.group().split()), text)
 
 
+def cue_time(say, snippet, dur):
+    """Ước giây (tính từ đầu đoạn giọng) mà lời đọc tới cụm `snippet`. Chia theo số tiếng, dấu câu tính thêm một nhịp nghỉ."""
+    words = snippet.split()
+    found = re.search(r"\s+".join(re.escape(w) for w in words), say, re.I) if words else None
+    if not found:
+        return None
+
+    def weight(text):
+        return sum(1 + (1.2 if re.search(r"[,.!?;:…]$", t) else 0) for t in spell(text).split())
+
+    total = weight(say)
+    return max(dur * weight(say[:found.start()]) / total - 0.15, 0.0) if total else None
+
+
+def complete_ticks(script):
+    """AI hay chỉ đánh dấu bằng nhau cho MỘT đoạn. Hai đoạn đã khai là bằng nhau (length_ratio = 1, trung điểm)
+    mà mới có một đoạn có dấu thì thêm dấu cho đoạn kia, cùng số vạch, và vẽ ngay sau đoạn đã có."""
+    fig = script["figure"]
+    objs = fig["objects"]
+    covered = {frozenset(o["points"][:2]): o for o in objs if o["type"] == "ticks" and len(o["points"]) >= 2}
+    pairs = []
+    for c in fig["checks"]:
+        p = c["points"]
+        if c["type"] == "length_ratio" and len(p) >= 4 and abs((c.get("value") or 0) - 1) < 0.02:
+            pairs.append((p[0:2], p[2:4]))
+        elif c["type"] == "midpoint" and len(p) >= 3:  # M là trung điểm AB: AM = MB
+            pairs.append(([p[1], p[0]], [p[0], p[2]]))
+    used = {o["id"] for o in objs}
+    for a, b in pairs:
+        ka, kb = frozenset(a), frozenset(b)
+        if (ka in covered) == (kb in covered):
+            continue
+        have, miss = (a, b) if ka in covered else (b, a)
+        source = covered[frozenset(have)]
+        new_id = "tk_" + "".join(miss)
+        while new_id in used:
+            new_id += "_"
+        new = {"id": new_id, "type": "ticks", "points": list(miss), "count": source.get("count") or 1, "dashed": None}
+        used.add(new_id)
+        objs.append(new)
+        covered[frozenset(miss)] = new
+        for scene in script["scenes"]:
+            if source["id"] in scene["show"]:
+                scene["show"].insert(scene["show"].index(source["id"]) + 1, new_id)
+                # lúc giọng nhắc tới dấu cũ thì dấu mới cũng lóe
+                for cue in scene.get("cues") or []:
+                    if source["id"] in cue["ids"] and new_id not in cue["ids"]:
+                        cue["ids"].append(new_id)
+
+
 def picture_path(job, prompt):
     return f"{job}/pictures/{hashlib.md5(prompt.encode()).hexdigest()[:12]}.png"
 
@@ -108,9 +158,12 @@ def check_figure(script):
         if bad or len(o["points"]) < need:
             errors.append(f"đối tượng {o['id']} thiếu điểm {bad}")
     for s in script["scenes"]:
-        for i in s["show"] + s["highlight"]:
+        for i in s["show"] + s["highlight"] + [i for c in s.get("cues") or [] for i in c["ids"]]:
             if i not in ids:
                 errors.append(f"cảnh {s['id']} dùng đối tượng không tồn tại: {i}")
+        for c in s.get("cues") or []:
+            if cue_time(s["say"], c["say"], 10) is None:
+                errors.append(f"cảnh {s['id']}: cụm \"{c['say']}\" của cues phải chép nguyên văn từ say")
 
     errors += check_visuals(script)
     items = len(script["problem"]["given"]) + len(script["problem"]["questions"])

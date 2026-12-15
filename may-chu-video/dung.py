@@ -13,6 +13,7 @@ from manim import *
 sys.path.insert(0, str(Path(__file__).parent))
 from hieu_ung import (PINS, border, chime, curtain, drop_out, flicker, neon, ornament, pin_in, pin_note,  # noqa: E402
                       slide_out, upper, whoosh)
+from common import cue_time  # noqa: E402
 from minh_hoa import Visuals  # noqa: E402
 
 JOB = os.environ["JOB"]
@@ -287,10 +288,21 @@ class Video(Scene):
                     shown.add(oid)
                     used += self.draw(oid, each)
 
-            glows = VGroup(*[self.glow(o) for o in sc["highlight"] if o in shown])
-            if len(glows):
-                self.play(FadeIn(glows, rate_func=flicker), run_time=0.6)
-                used += 0.6
+            # hình lóe neon đúng lúc giọng đọc nhắc tới (ước theo vị trí cụm chữ trong lời đọc)
+            glows = VGroup()
+            for k, cue in enumerate(sc.get("cues") or []):
+                lit = [o for o in cue["ids"] if o in shown]
+                if not lit:
+                    continue
+                t = cue_time(sc["say"], cue["say"], au["dur"])
+                t = au["dur"] * (k + 1) / (len(sc["cues"]) + 2) if t is None else t  # lời đã sửa: chia đều
+                glows.add(self.flash(lit, max(start + t, self.renderer.time + 0.05)))
+            if not sc.get("cues") and sc["highlight"]:  # kịch bản cũ chưa có cues: sáng cả đoạn như trước
+                old = VGroup(*[self.glow(o) for o in sc["highlight"] if o in shown])
+                if len(old):
+                    self.play(FadeIn(old, rate_func=flicker), run_time=0.6)
+                    used += 0.6
+                    glows.add(*old)
 
             for line in sc["board"]:
                 m = para(line, 32)
@@ -316,7 +328,7 @@ class Video(Scene):
 
             self.wait(max(au["dur"] + PAD - used, 0.1))
             if len(glows):
-                self.play(FadeOut(glows), run_time=0.2)
+                self.remove(*glows)
             timeline.append([start, start + au["dur"], sc["subtitle"]])
         self.wait(0.6)
         for m in self.mobjects:
@@ -465,6 +477,30 @@ class Video(Scene):
         else:
             self.play(Create(m), run_time=rt)
         return used + rt
+
+    def flash(self, oids, at):
+        """Nhóm hình phát sáng neon, tự bật đúng giây `at` rồi tắt dần, kèm tiếng 'ting' nhẹ."""
+        group = VGroup(*[self.glow(o) for o in oids])
+        layers = [(m, m.get_stroke_opacity(), m.get_fill_opacity()) for m in group.family_members_with_points()]
+
+        def pulse(t):
+            if t < 0 or t > 2.2:
+                return 0.0
+            if t < 0.5:  # chớp như đèn neon bật
+                return 1.0 if int(t * 12) % 2 == 0 else 0.2
+            return 1.0 if t < 1.7 else 1 - (t - 1.7) / 0.5
+
+        def update(_):
+            level = pulse(self.renderer.time - at)
+            for m, stroke, fill in layers:
+                m.set_stroke(opacity=stroke * level)
+                m.set_fill(opacity=fill * level)
+
+        update(None)
+        group.add_updater(update)
+        self.add(group)
+        self.add_sound(self.ding, time_offset=max(at - self.renderer.time, 0), gain=-9)
+        return group
 
     def glow(self, oid):
         o = self.objs[oid]
