@@ -34,7 +34,7 @@ export default function ProblemBox({ value, onChange, className }: { value: stri
       <textarea
         className={`${className} min-h-36`}
         rows={6}
-        maxLength={3000}
+        maxLength={9000}
         autoFocus={editing}
         value={value}
         onFocus={() => setEditing(true)}

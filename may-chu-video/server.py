@@ -57,6 +57,7 @@ VOICES = [
     {"id": "Zephyr", "label": "Cô tươi sáng (nữ)"},
 ]
 
+MAX_PARTS = 8  # tối đa 7 bài tự luận + 1 phần trắc nghiệm trong một video ghép
 lock = threading.RLock()
 work: "queue.Queue[tuple[str, str]]" = queue.Queue()
 pending: list[tuple[str, str]] = []  # (mã việc, bước) đang chờ hoặc đang chạy, để ước lượng thời gian
@@ -111,7 +112,7 @@ def stats():
 def record(stage, seconds):
     with lock:
         s = stats()
-        s[stage] = round(0.6 * s[stage] + 0.4 * seconds, 1)
+        s[stage] = round(0.6 * s.get(stage, seconds) + 0.4 * seconds, 1)
         write_json(DATA / "stats.json", s)
 
 
@@ -119,7 +120,7 @@ def eta(job_id):
     """Số giây còn lại, gồm cả các việc xếp trước."""
     s, total = stats(), 0.0
     for jid, stage in list(pending):
-        cost = s[stage]
+        cost = s.get(stage, 180.0)
         meta = read_json(JOBS / jid / "job.json", {})
         if meta.get("started"):
             cost = max(cost - (time.time() - meta["started"]), 30)
@@ -153,6 +154,13 @@ def run_step(job_id, stage):
     job = JOBS / job_id
     started = time.time()
     update(job_id, status="dang_soan" if stage == "soan" else "dang_dung", started=started, step="")
+    if stage == "ghep":  # ghép các video đã dựng, không gọi AI
+        import ghep
+
+        meta = read_json(job / "job.json")
+        ghep.merge(job, [(name, JOBS / src) for src, name in meta["sources"]])
+        record(stage, time.time() - started)
+        return
     env = {**os.environ, "PYTHONUTF8": "1"}
     # dựng trong thư mục tạm (ổ mây gắn ngoài ghi chậm), xong mới chép kết quả về
     with tempfile.TemporaryDirectory(dir=WORK) as tmp:
@@ -274,7 +282,7 @@ def load(job_id, user):
 
 
 def view(job_id, meta, full=False):
-    out = {k: meta.get(k) for k in ("status", "step", "title", "created", "error", "warning", "drive_url")}
+    out = {k: meta.get(k) for k in ("status", "step", "title", "created", "error", "warning", "drive_url", "group", "label", "part", "merged")}
     out["id"] = job_id
     out["eta"] = eta(job_id)
     if meta["status"] == "xong" and (JOBS / job_id / "video.mp4").exists():  # tệp có thể đã được dọn
@@ -297,10 +305,21 @@ def me(user=Depends(current_user)):
     return {**user, "left": None if user["admin"] else han_muc.left(USAGE, user["email"])}
 
 
+class Seq(BaseModel):
+    """Vị trí của bài trong một đề nhiều bài, để lời giảng nối liền khi ghép các video."""
+    group: str = Field(pattern=r"^[0-9a-f]{16}$")
+    i: int = Field(ge=1, le=MAX_PARTS)
+    n: int = Field(ge=2, le=MAX_PARTS)
+    label: str = Field(max_length=40)
+    prev: str = Field("", max_length=40)
+    next: str = Field("", max_length=40)
+
+
 class NewJob(BaseModel):
-    problem: str = Field(min_length=15, max_length=3000)
+    problem: str = Field(min_length=15, max_length=9000)
     voice: str
     style: str = Field("", max_length=300)
+    seq: Seq | None = None
 
 
 @app.post("/extract")
@@ -336,8 +355,11 @@ def create(body: NewJob, user=Depends(current_user)):
         job = JOBS / job_id
         job.mkdir()
         (job / "de_bai.txt").write_text(body.problem, encoding="utf-8")
-        write_json(job / "options.json", {"voice": body.voice, "style": body.style})
+        write_json(job / "options.json", {"voice": body.voice, "style": body.style,
+                                          **({"seq": body.seq.model_dump()} if body.seq else {})})
         write_json(job / "job.json", {"owner": user["email"], "title": body.problem[:200], "status": "",
+                                      "group": body.seq.group if body.seq else "", "label": body.seq.label if body.seq else "",
+                                      "part": body.seq.i if body.seq else 0,
                                       "created": han_muc.now().strftime("%Y-%m-%d %H:%M"), "charged": charged})
         enqueue(job_id, "soan")
     return view(job_id, read_json(job / "job.json"))
@@ -378,7 +400,8 @@ def approve(job_id: str, body: Approve, user=Depends(current_user)):
         scene.update(edit.model_dump())
     with lock:
         write_json(JOBS / job_id / "script.json", script)
-        write_json(JOBS / job_id / "options.json", {"voice": body.voice, "style": body.style})
+        old = read_json(JOBS / job_id / "options.json", {})
+        write_json(JOBS / job_id / "options.json", {**old, "voice": body.voice, "style": body.style})
         update(job_id, charged=charge(user, "video"))
         enqueue(job_id, "video")
     return view(job_id, read_json(JOBS / job_id / "job.json"))
@@ -389,6 +412,33 @@ def download(job_id: str, expires: int, sig: str):
     if not re.fullmatch(r"[0-9a-f]{16}", job_id) or expires < time.time() or not hmac.compare_digest(sig, sign(job_id, expires)):
         raise HTTPException(403, "Liên kết tải đã hết hạn, hãy tải lại trang.")
     return FileResponse(JOBS / job_id / "video.mp4", media_type="video/mp4", filename=f"video-toan-{job_id}.mp4")
+
+
+class Merge(BaseModel):
+    jobs: list[str] = Field(min_length=2, max_length=MAX_PARTS)  # theo thứ tự muốn ghép
+    title: str = Field("", max_length=120)
+
+
+@app.post("/merge")
+def merge(body: Merge, user=Depends(current_user)):
+    """Ghép các video đã xong của chính người dùng thành một video dài. Không tốn lượt tạo video."""
+    if len(set(body.jobs)) != len(body.jobs):
+        raise HTTPException(422, "Mỗi video chỉ chọn một lần.")
+    sources = []
+    for jid in body.jobs:
+        meta = load(jid, user)
+        if meta["status"] != "xong" or meta.get("merged") or not (JOBS / jid / "video.mp4").exists():
+            raise HTTPException(409, "Chỉ ghép được các video đã tạo xong (không ghép video đã ghép).")
+        sources.append((jid, meta.get("label") or meta["title"][:30]))
+    with lock:
+        job_id = secrets.token_hex(8)
+        job = JOBS / job_id
+        job.mkdir()
+        title = body.title.strip() or "Cả đề: " + ", ".join(name for _, name in sources)[:100]
+        write_json(job / "job.json", {"owner": user["email"], "title": title, "status": "", "merged": True,
+                                      "sources": sources, "created": han_muc.now().strftime("%Y-%m-%d %H:%M")})
+        enqueue(job_id, "ghep")
+    return view(job_id, read_json(job / "job.json"))
 
 
 class Teachers(BaseModel):

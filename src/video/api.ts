@@ -16,6 +16,10 @@ export type Job = {
   eta?: number | null
   download?: string
   drive_url?: string
+  group?: string // mã đề nhiều bài
+  label?: string // "Bài 2"
+  part?: number
+  merged?: boolean // video ghép từ nhiều bài
   script?: { scenes: Scene[] }
   review_notes?: string
   math_notes?: string[]

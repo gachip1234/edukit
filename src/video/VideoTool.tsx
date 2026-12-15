@@ -16,7 +16,14 @@ const STYLE_PRESETS = [
 
 const STEPS: Record<string, string> = { ve: 'đang vẽ tranh minh họa', giong: 'đang tạo giọng đọc', soat: 'đang soát giọng đọc', dung: 'đang dựng hình' }
 
+const MAX_ESSAY = 7 // số bài tự luận tối đa trong một đề; phần trắc nghiệm gộp thành một bài riêng
+const MAX_PARTS = MAX_ESSAY + 1 // khớp máy chủ: số phần tối đa ghép thành một video
+
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60))
+
+/** Cùng một đề thì theo số bài, khác đề thì theo thời gian tạo. */
+const orderForMerge = (items: Job[]) =>
+  [...items].sort((a, b) => (a.group && a.group === b.group ? (a.part ?? 0) - (b.part ?? 0) : a.created.localeCompare(b.created)))
 
 export default function VideoTool() {
   const [config, setConfig] = useState<Config | null>(null)
@@ -35,6 +42,7 @@ export default function VideoTool() {
   const [fromFile, setFromFile] = useState(false)
   const [fileNote, setFileNote] = useState('')
   const [reading, setReading] = useState(false)
+  const [picked, setPicked] = useState<string[]>([]) // video đã xong được chọn để ghép
   const googleButton = useRef<HTMLDivElement>(null)
   const jobBox = useRef<HTMLDivElement>(null)
   const loaded = useRef('') // mã việc đang sửa lời giải, để không ghi đè khi hỏi lại trạng thái
@@ -142,11 +150,20 @@ export default function VideoTool() {
     setReading(false)
   }
 
+  // các đề nhiều bài đang có trong danh sách: bài nhóm theo mã đề, theo thứ tự bài
+  const exams = Object.entries(
+    jobs.reduce<Record<string, Job[]>>((all, item) => (item.group ? { ...all, [item.group]: [...(all[item.group] ?? []), item] } : all), {}),
+  )
+    .map(([group, parts]) => [group, [...parts].sort((a, b) => (a.part ?? 0) - (b.part ?? 0))] as const)
+    .filter(([, parts]) => parts.length > 1)
+
   const chosen = list.filter((item) => item.on)
   const texts = list.length ? chosen.map((item) => item.text) : [problem]
+  const mcq = (item: Problem) => /trắc nghiệm/i.test(item.label)
+  const tooMany = list.length ? chosen.filter(mcq).length > 1 || chosen.filter((item) => !mcq(item)).length > MAX_ESSAY : texts.length > MAX_PARTS
   const found = list.length ? [] : splitExam(problem)
-  const tooShort = !texts.length || texts.some((text) => text.trim().length < 15)
-  const tooLong = texts.some((text) => text.length > 3000)
+  const tooShort = !texts.length || tooMany || texts.some((text) => text.trim().length < 15)
+  const tooLong = texts.some((text) => text.length > 9000)
 
   const change = (index: number, patch: Partial<Problem>) =>
     setList((old) => old.map((item, i) => (i === index ? { ...item, ...patch } : item)))
@@ -158,8 +175,12 @@ export default function VideoTool() {
       let first: Job | null = null
       let sent = 0
       try {
-        for (const text of texts) {
-          const created = await call<Job>('/jobs', 'POST', { problem: text, voice, style })
+        // đề nhiều bài: báo vị trí từng bài để lời giảng nối liền khi ghép các video
+        const group = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+        const names = list.length ? chosen.map((item) => item.label) : texts.map((_, i) => `Bài ${i + 1}`)
+        for (const [i, text] of texts.entries()) {
+          const seq = texts.length > 1 ? { group, i: i + 1, n: texts.length, label: names[i], prev: names[i - 1] ?? '', next: names[i + 1] ?? '' } : undefined
+          const created = await call<Job>('/jobs', 'POST', { problem: text, voice, style, seq })
           first ??= created
           sent += 1
           if (list.length) setList((old) => old.map((item) => (item.text === text ? { ...item, on: false } : item)))
@@ -170,7 +191,7 @@ export default function VideoTool() {
           setScenes([])
           show(first)
           reveal()
-          if (texts.length > 1) setNote(`Đã gửi ${sent}/${texts.length} bài. Mỗi bài duyệt và tạo video riêng ở "Video của tôi".`)
+          if (texts.length > 1) setNote(`Đã gửi ${sent}/${texts.length} bài. Duyệt và tạo video từng bài ở "Video của tôi", xong hết thì bấm "Ghép cả đề".`)
         }
         await refresh()
       }
@@ -180,6 +201,17 @@ export default function VideoTool() {
     run(async () => {
       const body = { voice, style, scenes: scenes.map(({ say, subtitle, board }) => ({ say, subtitle, board })) }
       show(await call<Job>(`/jobs/${job!.id}/approve`, 'PUT', body))
+      await refresh()
+      reveal()
+    })
+
+  const mergeJobs = (ids: string[]) =>
+    run(async () => {
+      const created = await call<{ id: string }>('/merge', 'POST', { jobs: ids })
+      setPicked([])
+      loaded.current = ''
+      setScenes([])
+      show(await call<Job>(`/jobs/${created.id}`))
       await refresh()
       reveal()
     })
@@ -304,7 +336,8 @@ export default function VideoTool() {
                   )}
                 </>
               )}
-              {tooLong && <p className="mt-2 text-sm text-red-700">Một bài dài quá 3000 ký tự, thầy/cô tách nhỏ giúp.</p>}
+              {tooMany && <p className="mt-2 text-sm text-red-700">Một đề ghép tối đa {MAX_ESSAY} bài tự luận và một phần trắc nghiệm. Thầy/cô bỏ bớt bài hoặc làm thành hai lượt.</p>}
+              {tooLong && <p className="mt-2 text-sm text-red-700">Một bài dài quá 9000 ký tự, thầy/cô tách nhỏ giúp.</p>}
 
               <div className="mt-4 grid gap-4 md:grid-cols-2">
                 <label className="text-sm font-semibold">
@@ -411,16 +444,46 @@ export default function VideoTool() {
             <section className={card}>
               <h2 className="mb-2 font-bold">Video của tôi</h2>
               {!jobs.length && <p className="text-sm text-slate-500">Chưa có video nào.</p>}
-              <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
-                {jobs.map((item) => (
-                  <li key={item.id}>
+              {exams.map(([group, parts]) => {
+                const ready = parts.filter((item) => item.status === 'xong')
+                return (
+                  <div key={group} className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-violet-50 p-2.5 text-sm">
+                    <span>
+                      Đề {parts.length} bài, xong {ready.length}
+                    </span>
                     <button
                       type="button"
-                      className={`w-full rounded-xl border p-3 text-left text-sm hover:border-blue-400 ${job?.id === item.id ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}
+                      className="min-h-9 rounded-lg bg-violet-600 px-3 font-semibold text-white disabled:opacity-40"
+                      disabled={busy || ready.length < 2}
+                      onClick={() => void mergeJobs(ready.map((item) => item.id))}
+                    >
+                      {ready.length === parts.length ? 'Ghép cả đề' : `Ghép ${ready.length} bài đã xong`}
+                    </button>
+                  </div>
+                )
+              })}
+              <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
+                {jobs.map((item) => (
+                  <li key={item.id} className="flex items-start gap-2">
+                    {item.status === 'xong' && !item.merged ? (
+                      <input
+                        type="checkbox"
+                        className="mt-4 size-5 shrink-0 accent-violet-600"
+                        checked={picked.includes(item.id)}
+                        onChange={(e) => setPicked(e.target.checked ? [...picked, item.id] : picked.filter((id) => id !== item.id))}
+                        aria-label={`Chọn để ghép: ${item.label || item.title}`}
+                      />
+                    ) : (
+                      <span className="w-5 shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      className={`min-w-0 flex-1 rounded-xl border p-3 text-left text-sm hover:border-blue-400 ${job?.id === item.id ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}
                       onClick={() => open(item.id)}
                       aria-label={`${STATUS[item.status]}: ${item.title}`}
                     >
                       <span className="line-clamp-2 break-words">
+                        {item.merged && <b className="mr-1 text-violet-700">Video ghép ·</b>}
                         <MathText text={item.title} />
                       </span>
                       <span className="mt-1.5 flex items-center justify-between gap-2">
@@ -431,6 +494,19 @@ export default function VideoTool() {
                   </li>
                 ))}
               </ul>
+              {picked.length > 0 && (
+                <div className="mt-3 rounded-xl bg-violet-50 p-3 text-sm">
+                  <p>Đã chọn {picked.length} video. Chọn từ 2 video để ghép theo thứ tự bài.</p>
+                  <button
+                    type="button"
+                    className="mt-2 min-h-10 w-full rounded-lg bg-violet-600 px-3 font-semibold text-white disabled:opacity-40"
+                    disabled={busy || picked.length < 2 || picked.length > MAX_PARTS}
+                    onClick={() => void mergeJobs(orderForMerge(jobs.filter((item) => picked.includes(item.id))).map((item) => item.id))}
+                  >
+                    Ghép {picked.length} video thành một
+                  </button>
+                </div>
+              )}
             </section>
             {user.admin && <Teachers />}
           </aside>

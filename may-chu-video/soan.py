@@ -2,6 +2,7 @@
 Chạy: python soan.py de_bai.txt thu_muc_ra"""
 import json
 import os
+import re
 import sys
 from typing import Literal, Optional
 
@@ -124,6 +125,10 @@ PROMPT = r"""Bạn là giáo viên Toán THCS Việt Nam. Soạn kịch bản vi
 ĐỀ BÀI:
 {problem}
 
+LƯU Ý VỀ ĐỀ: phần "Theo hình vẽ" (nếu có) là dữ kiện đã được đọc từ hình của đề, hãy coi như một phần của đề, dùng đúng các số liệu đó
+(đưa vào given, figure hoặc chart). Dòng "(đọc từ hình)" hay "khoảng" là số ước lượng: khi giảng nói rõ "theo hình vẽ".
+Có "[không rõ]" hoặc "[thiếu hình]" thì KHÔNG tự bịa số, nói rõ ở cảnh đầu rằng đề thiếu dữ kiện đó.
+
 QUY TẮC:
 - title: ngắn, ví dụ "Hình chữ nhật · Toán 8".
 - problem: chép NGUYÊN đề, công thức trong $...$. given: phần giả thiết tách thành từng câu ngắn, mỗi câu một thao tác
@@ -148,7 +153,7 @@ Các cảnh không giải câu nào thì question="".
   length_ratio với points=[A,B,C,D] và value = AB/CD).
   THỨ TỰ điểm: right_angle=[cạnh, ĐỈNH, cạnh]; midpoint=[TRUNG ĐIỂM, đầu mút, đầu mút] (trung điểm đứng đầu);
   parallel, perpendicular=[A,B,C,D] nghĩa là AB với CD; collinear=[A,B,C].
-- scenes: 10 đến 22 cảnh, mỗi cảnh một ý.
+- scenes: 10 đến 22 cảnh, mỗi cảnh một ý (đề trắc nghiệm nhiều câu: theo hướng dẫn riêng bên dưới).
   part: tiêu đề phần ("Mở đầu", "Đề bài", "Câu a", "Câu b", "Tổng kết").
   say: lời giảng để máy đọc, KHÔNG có ký hiệu hay công thức, viết như đọc: "tam giác A B C", "A B bằng sáu xăng ti mét",
        "B C bình phương". Tối đa 45 chữ. Giọng thầy Cú HÀI HƯỚC, VUI NHỘN, giàu cảm xúc:
@@ -202,6 +207,37 @@ def ask(client, prompt, schema):
     return data
 
 
+MCQ_NOTE = """
+ĐỀ NÀY LÀ PHẦN TRẮC NGHIỆM gồm nhiều câu (mỗi câu có các phương án A, B, C, D hoặc đúng/sai). Cách làm:
+- given: chép lần lượt TỪNG CÂU cùng phương án (mỗi câu một mục, ghi cả "Câu k."); questions: mỗi câu một mục, label là số câu ("1", "2"...).
+- Mỗi câu một đến hai cảnh ngắn (đọc đề → giải nhanh có căn cứ → chốt đáp án "chọn A"). Không giải dài dòng; câu khó thì mới thêm một cảnh.
+- scenes có thể tới 40 cảnh cho đề dài; vẫn mỗi cảnh một ý, say tối đa 40 chữ. Cảnh tổng kết nêu bảng đáp án gọn.
+- Câu nào cần hình: dựng hình đúng câu đó (figure.objects), hình của câu sau thay hình câu trước (chỉ show đối tượng của câu đang giảng).
+"""
+
+
+def sequence_note(seq):
+    """Bài này là một phần của đề nhiều bài; các video sẽ được ghép liền, nên lời giảng phải nối mạch."""
+    i, n, label = seq["i"], seq["n"], seq["label"]
+    text = (f"\nĐỀ NHIỀU BÀI: đây là {label}, bài {i} trong {n} bài của CÙNG MỘT đề. Các video sẽ được ghép liền thành một video "
+            "dài, cùng một thầy giảng, nên lời giảng phải nối mạch. Các quy tắc sau ƯU TIÊN HƠN quy tắc về cảnh đầu và cảnh cuối ở trên:\n"
+            f"- title bắt đầu bằng \"{label}\", ví dụ \"{label} · Hình chữ nhật\".\n")
+    if i == 1:
+        text += (f"- Cảnh đầu (\"Mở đầu\", sticker \"chao\"): chào học sinh và báo hôm nay cả đề có {n} bài, thầy giải lần lượt từng bài, "
+                 f"rồi vào {label}.\n")
+    else:
+        prev = seq.get("prev") or f"bài {i - 1}"
+        text += (f"- KHÔNG chào lại, không giới thiệu lại bản thân. Cảnh đầu (part \"Mở đầu\", sticker \"y_tuong\") nối từ {prev} "
+                 f"(ví dụ \"Xong {prev} rồi, sang {label} nào!\") và nêu ngay dạng bài.\n")
+    if i == n:
+        text += "- Cảnh tổng kết cuối: chốt kiến thức, tổng kết CẢ ĐỀ, cảm ơn và tạm biệt (sticker \"tam_biet\").\n"
+    else:
+        nxt = seq.get("next") or f"bài {i + 1}"
+        text += (f"- KHÔNG tạm biệt, không dùng sticker \"tam_biet\". Cảnh tổng kết chỉ chốt đáp số {label} và hẹn sang {nxt}; "
+                 "cảnh cuối nói một câu dẫn sang bài sau.\n")
+    return text
+
+
 def main():
     problem = open(sys.argv[1], encoding="utf-8").read().strip()
     out = sys.argv[2]
@@ -213,6 +249,11 @@ def main():
     if style:
         prompt += ("\nPHONG CÁCH LỜI GIẢNG do giáo viên chọn (chỉ áp dụng cho giọng điệu, xưng hô của say và bubble; "
                    f"ưu tiên hơn mô tả giọng ở trên, không được đổi nội dung toán): «{style}»\n")
+    if re.search(r"trắc nghiệm|^\s*(?:Câu|Bài)\s*1\s*[.:)][^\n]*\n\s*A[.)]", problem, re.I | re.M) or len(re.findall(r"^\s*A[.)]\s", problem, re.M)) >= 2:
+        prompt += MCQ_NOTE
+    seq = read_options(out).get("seq")
+    if seq:
+        prompt += sequence_note(seq)
     errors = []
     for attempt in range(3):
         print(f"Soạn lần {attempt + 1}...", flush=True)
