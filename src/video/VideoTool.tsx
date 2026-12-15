@@ -1,0 +1,468 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { API, call, setToken, upload, type Config, type Job, type Scene, type User } from './api'
+import MathText from './MathText'
+import ProblemBox from './ProblemBox'
+import { splitExam, type Problem } from './problems'
+import Review from './Review'
+import { card, Chip, field, primary, RUNNING, secondary, Shell, STATUS, Stepper } from './ui'
+
+const STYLE_PRESETS = [
+  { label: 'Vui nhộn', text: '' },
+  { label: 'Kể chuyện', text: 'kể chuyện phiêu lưu hấp dẫn, gọi học sinh là các nhà thám hiểm' },
+  { label: 'Ôn thi nghiêm túc', text: 'nghiêm túc, rõ ràng, chậm rãi, ít đùa, nhắc lỗi hay mất điểm' },
+  { label: 'Nhẹ nhàng', text: 'cô giáo dịu dàng, kiên nhẫn, động viên học sinh, xưng cô gọi các con' },
+  { label: 'Giọng Bắc', text: 'giọng miền Bắc, thân thiện, hóm hỉnh' },
+]
+
+const STEPS: Record<string, string> = { ve: 'đang vẽ tranh minh họa', giong: 'đang tạo giọng đọc', soat: 'đang soát giọng đọc', dung: 'đang dựng hình' }
+
+const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60))
+
+export default function VideoTool() {
+  const [config, setConfig] = useState<Config | null>(null)
+  const [user, setUser] = useState<User | null>(null)
+  const [jobs, setJobs] = useState<Job[]>([])
+  const [job, setJob] = useState<Job | null>(null)
+  const [scenes, setScenes] = useState<Scene[]>([])
+  const [problem, setProblem] = useState('')
+  const [list, setList] = useState<Problem[]>([]) // đề nhiều bài: chọn bài rồi mỗi bài một video
+  const [editing, setEditing] = useState(-1) // bài đang sửa trong danh sách
+  const [voice, setVoice] = useState('Puck')
+  const [style, setStyle] = useState('')
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [fromFile, setFromFile] = useState(false)
+  const [fileNote, setFileNote] = useState('')
+  const [reading, setReading] = useState(false)
+  const googleButton = useRef<HTMLDivElement>(null)
+  const jobBox = useRef<HTMLDivElement>(null)
+  const loaded = useRef('') // mã việc đang sửa lời giải, để không ghi đè khi hỏi lại trạng thái
+
+  const run = useCallback(async (action: () => Promise<void>) => {
+    setError('')
+    setBusy(true)
+    try {
+      await action()
+    } catch (e) {
+      setError(e instanceof TypeError ? 'Không kết nối được máy chủ tạo video.' : (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const refresh = useCallback(async () => {
+    setUser(await call<User>('/me'))
+    setJobs(await call<Job[]>('/jobs'))
+  }, [])
+
+  useEffect(() => {
+    if (!API) return
+    void run(async () => {
+      setConfig(await call<Config>('/config'))
+      await refresh().catch(() => undefined) // chưa đăng nhập thì hiện nút đăng nhập
+    })
+  }, [run, refresh])
+
+  // nút đăng nhập Google
+  useEffect(() => {
+    if (user || !config?.client_id) return
+    const script = document.createElement('script')
+    script.src = 'https://accounts.google.com/gsi/client'
+    script.onload = () => {
+      const google = (window as unknown as { google: any }).google
+      google.accounts.id.initialize({
+        client_id: config.client_id,
+        callback: (response: { credential: string }) => {
+          setToken(response.credential)
+          void run(refresh)
+        },
+      })
+      google.accounts.id.renderButton(googleButton.current, { theme: 'filled_blue', size: 'large', locale: 'vi' })
+    }
+    document.head.appendChild(script)
+    return () => script.remove()
+  }, [user, config, run, refresh])
+
+  const show = useCallback((next: Job) => {
+    setJob(next)
+    if (next.script && loaded.current !== next.id) {
+      loaded.current = next.id
+      setScenes(next.script.scenes)
+    }
+  }, [])
+
+  // bài đang mở còn chạy thì hỏi lại máy chủ mỗi 5 giây
+  useEffect(() => {
+    if (!job || !RUNNING.includes(job.status)) return
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await call<Job>(`/jobs/${job.id}`)
+        show(next)
+        if (!RUNNING.includes(next.status)) await refresh()
+      } catch {
+        setJob({ ...job }) // mất mạng tạm thời: thử lại ở lượt sau
+      }
+    }, 5000)
+    return () => window.clearTimeout(timer)
+  }, [job, show, refresh])
+
+  // các bài khác trong danh sách còn chạy thì cập nhật thưa hơn
+  useEffect(() => {
+    if (!jobs.some((item) => RUNNING.includes(item.status))) return
+    const timer = window.setTimeout(() => void refresh().catch(() => setJobs((old) => [...old])), 12000)
+    return () => window.clearTimeout(timer)
+  }, [jobs, refresh])
+
+  const reveal = () => window.setTimeout(() => jobBox.current?.scrollIntoView({ behavior: 'smooth' }), 50)
+
+  const open = (id: string) =>
+    run(async () => {
+      loaded.current = ''
+      setScenes([])
+      show(await call<Job>(`/jobs/${id}`))
+      reveal()
+    })
+
+  const readFile = async (file: File | undefined) => {
+    if (!file || reading) return
+    setFromFile(false)
+    setFileNote('')
+    if (file.size > 10 * 1024 * 1024) return setError('Tệp lớn hơn 10 MB.')
+    setReading(true)
+    await run(async () => {
+      const result = await upload<{ problems: { label: string; text: string }[]; warning: string }>('/extract', file)
+      const several = result.problems.length > 1
+      setList(several ? result.problems.map((item) => ({ ...item, on: false })) : [])
+      setEditing(-1)
+      setProblem(several ? '' : result.problems[0].text)
+      setFromFile(true)
+      setFileNote(result.warning)
+    })
+    setReading(false)
+  }
+
+  const chosen = list.filter((item) => item.on)
+  const texts = list.length ? chosen.map((item) => item.text) : [problem]
+  const found = list.length ? [] : splitExam(problem)
+  const tooShort = !texts.length || texts.some((text) => text.trim().length < 15)
+  const tooLong = texts.some((text) => text.length > 3000)
+
+  const change = (index: number, patch: Partial<Problem>) =>
+    setList((old) => old.map((item, i) => (i === index ? { ...item, ...patch } : item)))
+
+  // mỗi bài một video: gửi lần lượt, hết lượt thì dừng và giữ lại các bài chưa gửi
+  const createJobs = () =>
+    run(async () => {
+      setNote('')
+      let first: Job | null = null
+      let sent = 0
+      try {
+        for (const text of texts) {
+          const created = await call<Job>('/jobs', 'POST', { problem: text, voice, style })
+          first ??= created
+          sent += 1
+          if (list.length) setList((old) => old.map((item) => (item.text === text ? { ...item, on: false } : item)))
+        }
+      } finally {
+        if (first) {
+          loaded.current = ''
+          setScenes([])
+          show(first)
+          reveal()
+          if (texts.length > 1) setNote(`Đã gửi ${sent}/${texts.length} bài. Mỗi bài duyệt và tạo video riêng ở "Video của tôi".`)
+        }
+        await refresh()
+      }
+    })
+
+  const approve = () =>
+    run(async () => {
+      const body = { voice, style, scenes: scenes.map(({ say, subtitle, board }) => ({ say, subtitle, board })) }
+      show(await call<Job>(`/jobs/${job!.id}/approve`, 'PUT', body))
+      await refresh()
+      reveal()
+    })
+
+  const edit = (index: number, patch: Partial<Scene>) =>
+    setScenes(scenes.map((scene, i) => (i === index ? { ...scene, ...patch } : scene)))
+
+  if (!API)
+    return (
+      <Shell>
+        <div className={card}>Công cụ tạo video đang được cài đặt. Thầy/cô quay lại sau nhé.</div>
+      </Shell>
+    )
+
+  const badge = user && (
+    <span
+      className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${user.left?.video === 0 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}
+    >
+      {user.left ? `Còn ${user.left.video}/${config?.quota.video ?? 5} video hôm nay` : 'Quản trị · không giới hạn'}
+    </span>
+  )
+
+  return (
+    <Shell email={user?.email} badge={badge}>
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
+          {error}
+        </div>
+      )}
+
+      {!user ? (
+        <div className={`${card} mx-auto max-w-md text-center`}>
+          <p className="text-3xl">🎓</p>
+          <h2 className="mt-2 font-bold">Đăng nhập để tạo video</h2>
+          <p className="mt-1 mb-4 text-sm text-slate-500">Dùng tài khoản Google đã được cấp quyền giáo viên.</p>
+          <div ref={googleButton} className="flex justify-center" />
+        </div>
+      ) : (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0 space-y-4">
+            <Stepper status={job?.status} />
+
+            <section className={card}>
+              <h2 className="mb-3 font-bold">Đề bài</h2>
+              <label
+                className="mb-3 block cursor-pointer rounded-xl border-2 border-dashed border-slate-300 p-4 text-center text-sm transition hover:border-blue-500 hover:bg-blue-50 focus-within:border-blue-500"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  void readFile(e.dataTransfer.files[0])
+                }}
+                onPaste={(e) => void readFile(e.clipboardData.files[0])}
+                tabIndex={0}
+              >
+                <b className="text-blue-700">{reading ? 'Đang đọc đề trong tệp, khoảng 1 phút...' : '📎 Tải đề từ PDF, Word hoặc ảnh chụp'}</b>
+                <span className="mt-1 block text-slate-500">Bấm để chọn hoặc kéo thả, tối đa 10 MB</span>
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
+                  disabled={reading}
+                  onChange={(e) => {
+                    void readFile(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+              </label>
+              {fromFile && (
+                <p className="mb-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
+                  Máy đọc có thể sai số hoặc ký hiệu, thầy/cô đối chiếu với đề gốc trước khi soạn. {fileNote}
+                </p>
+              )}
+
+              {list.length ? (
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <b>
+                      Đề có {list.length} bài, đã chọn {chosen.length}
+                    </b>
+                    <span className="flex gap-3">
+                      <button type="button" className="min-h-9 font-semibold text-blue-700" onClick={() => setList(list.map((item) => ({ ...item, on: chosen.length < list.length })))}>
+                        {chosen.length < list.length ? 'Chọn tất cả' : 'Bỏ chọn'}
+                      </button>
+                      <button type="button" className="min-h-9 text-slate-500" onClick={() => setList([])}>
+                        Đóng danh sách
+                      </button>
+                    </span>
+                  </div>
+                  <ul className="max-h-96 space-y-2 overflow-y-auto">
+                    {list.map((item, i) => (
+                      <li key={i} className={`rounded-xl border p-3 text-sm ${item.on ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}>
+                        <div className="flex items-start gap-3">
+                          <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-blue-600" checked={item.on} onChange={(e) => change(i, { on: e.target.checked })} aria-label={`Chọn ${item.label}`} />
+                          <div className="min-w-0 flex-1 break-words">
+                            <b>{item.label}</b>
+                            {editing === i ? (
+                              <textarea className={`${field} mt-1`} rows={6} value={item.text} onChange={(e) => change(i, { text: e.target.value })} />
+                            ) : (
+                              <div className="max-h-24 overflow-hidden">
+                                <MathText text={item.text} />
+                              </div>
+                            )}
+                          </div>
+                          <button type="button" className="min-h-9 shrink-0 text-blue-700" onClick={() => setEditing(editing === i ? -1 : i)}>
+                            {editing === i ? 'Xong' : 'Sửa'}
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs text-slate-500">
+                    Mỗi bài thành một video riêng. Bài cần hình trong đề gốc thì thầy/cô ghi thêm mô tả hình vào đề.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <ProblemBox value={problem} onChange={setProblem} className={field} />
+                  {found.length > 1 && (
+                    <button type="button" className={`${secondary} mt-2 w-full border-blue-300 text-blue-700`} onClick={() => setList(found)}>
+                      Đề này có {found.length} bài. Bấm để tách, mỗi bài một video
+                    </button>
+                  )}
+                </>
+              )}
+              {tooLong && <p className="mt-2 text-sm text-red-700">Một bài dài quá 3000 ký tự, thầy/cô tách nhỏ giúp.</p>}
+
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                <label className="text-sm font-semibold">
+                  Giọng đọc
+                  <div className="mt-1 flex gap-2">
+                    <select className={`${field} min-w-0`} value={voice} onChange={(e) => setVoice(e.target.value)}>
+                      {config?.voices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className={`${secondary} shrink-0`} onClick={() => void new Audio(`${import.meta.env.BASE_URL}giong/${voice}.mp3`).play()}>
+                      ▶ Nghe thử
+                    </button>
+                  </div>
+                </label>
+                <label className="text-sm font-semibold">
+                  Phong cách theo ý thầy/cô
+                  <textarea
+                    className={`${field} mt-1 font-normal`}
+                    rows={2}
+                    maxLength={300}
+                    value={style}
+                    onChange={(e) => setStyle(e.target.value)}
+                    placeholder="Để trống là thầy Cú vui nhộn"
+                  />
+                </label>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {STYLE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`min-h-9 rounded-full border px-3 text-xs font-medium ${style === preset.text ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 hover:bg-slate-50'}`}
+                    onClick={() => setStyle(preset.text)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <button type="button" className={primary} disabled={busy || tooShort || tooLong} onClick={createJobs}>
+                  {texts.length > 1 ? `Soạn lời giải cho ${texts.length} bài` : 'Soạn lời giải'}
+                </button>
+                {config && (
+                  <span className="text-center text-xs text-slate-500 sm:text-left">
+                    Mỗi bài: khoảng {minutes(config.estimate.soan)} phút có lời giải, duyệt xong khoảng {minutes(config.estimate.video)} phút có video.
+                  </span>
+                )}
+              </div>
+              {note && <p className="mt-2 text-sm text-emerald-700">{note}</p>}
+            </section>
+
+            <div ref={jobBox} className="scroll-mt-3 space-y-4">
+              {job && (
+                <section className={card}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Chip status={job.status} />
+                    {job.status === 'dang_dung' && job.step && <span className="text-sm text-slate-500">{STEPS[job.step]}</span>}
+                  </div>
+                  <p className="mt-2 line-clamp-2 text-sm break-words text-slate-600">
+                    <MathText text={job.title} />
+                  </p>
+                  {RUNNING.includes(job.status) && (
+                    <>
+                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-blue-100">
+                        <div className="h-full w-1/2 animate-pulse rounded-full bg-blue-600" />
+                      </div>
+                      <p className="mt-2 text-sm text-blue-700">
+                        {job.eta ? `Còn khoảng ${minutes(job.eta)} phút.` : 'Sắp xong...'} Thầy/cô có thể đóng trang và quay lại sau.
+                      </p>
+                    </>
+                  )}
+                  {job.error && <p className="mt-2 text-sm text-red-700">{job.error}</p>}
+                  {job.status === 'xong' && job.download && (
+                    <div className="mt-3 space-y-3">
+                      <video className="aspect-video w-full rounded-xl bg-black" controls playsInline src={API + job.download} />
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                        <a className={primary} href={API + job.download}>
+                          ⬇ Tải video xuống
+                        </a>
+                        {job.drive_url && (
+                          <a className="text-center text-sm text-blue-700 underline" href={job.drive_url} target="_blank" rel="noreferrer">
+                            Mở trên Google Drive
+                          </a>
+                        )}
+                      </div>
+                      {job.warning && <p className="text-sm whitespace-pre-line text-amber-700">{job.warning}</p>}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {job && scenes.length > 0 && !RUNNING.includes(job.status) && (
+                <Review job={job} scenes={scenes} busy={busy} videosLeft={user.left?.video} onEdit={edit} onApprove={approve} />
+              )}
+            </div>
+          </div>
+
+          <aside className="min-w-0 space-y-4 lg:sticky lg:top-4">
+            <section className={card}>
+              <h2 className="mb-2 font-bold">Video của tôi</h2>
+              {!jobs.length && <p className="text-sm text-slate-500">Chưa có video nào.</p>}
+              <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
+                {jobs.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={`w-full rounded-xl border p-3 text-left text-sm hover:border-blue-400 ${job?.id === item.id ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}
+                      onClick={() => open(item.id)}
+                      aria-label={`${STATUS[item.status]}: ${item.title}`}
+                    >
+                      <span className="line-clamp-2 break-words">
+                        <MathText text={item.title} />
+                      </span>
+                      <span className="mt-1.5 flex items-center justify-between gap-2">
+                        <Chip status={item.status} />
+                        <span className="text-xs text-slate-400">{item.created.slice(5)}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            {user.admin && <Teachers />}
+          </aside>
+        </div>
+      )}
+    </Shell>
+  )
+}
+
+function Teachers() {
+  const [text, setText] = useState('')
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    void call<string[]>('/admin/teachers').then((list) => setText(list.join('\n')))
+  }, [])
+  const save = async () => {
+    try {
+      const list = await call<string[]>('/admin/teachers', 'PUT', { emails: text.split(/[\s,;]+/).filter(Boolean) })
+      setText(list.join('\n'))
+      setNote(`Đã lưu ${list.length} giáo viên.`)
+    } catch (e) {
+      setNote((e as Error).message)
+    }
+  }
+  return (
+    <section className={card}>
+      <h2 className="mb-2 font-bold">Giáo viên được cấp quyền</h2>
+      <textarea className={field} rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Mỗi dòng một email" />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className={secondary} onClick={save}>
+          Lưu danh sách
+        </button>
+        <span className="text-sm text-slate-500">{note}</span>
+      </div>
+    </section>
+  )
+}

@@ -1,0 +1,87 @@
+import type { ReactNode } from 'react'
+import type { Job } from './api'
+
+export const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'
+// chữ 16px trên điện thoại để iPhone không tự phóng to khi bấm vào ô nhập
+export const field =
+  'w-full rounded-xl border border-slate-300 bg-white p-2.5 text-base focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none md:text-sm'
+export const primary =
+  'inline-flex min-h-11 items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-bold text-white shadow-md shadow-blue-500/25 hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none'
+export const secondary =
+  'inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50'
+
+export const STATUS: Record<Job['status'], string> = {
+  cho_soan: 'Chờ soạn',
+  dang_soan: 'Đang soạn lời giải',
+  cho_duyet: 'Chờ duyệt',
+  cho_dung: 'Chờ dựng video',
+  dang_dung: 'Đang tạo video',
+  xong: 'Đã xong',
+  loi: 'Bị lỗi',
+}
+
+export const RUNNING: Job['status'][] = ['cho_soan', 'dang_soan', 'cho_dung', 'dang_dung']
+
+const TONE: Record<Job['status'], string> = {
+  cho_soan: 'bg-slate-100 text-slate-600',
+  dang_soan: 'bg-blue-100 text-blue-700',
+  cho_duyet: 'bg-amber-100 text-amber-800',
+  cho_dung: 'bg-slate-100 text-slate-600',
+  dang_dung: 'bg-blue-100 text-blue-700',
+  xong: 'bg-emerald-100 text-emerald-700',
+  loi: 'bg-red-100 text-red-700',
+}
+
+export function Chip({ status }: { status: Job['status'] }) {
+  return (
+    <span className={`inline-block shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[status]}`}>
+      {STATUS[status]}
+    </span>
+  )
+}
+
+const STEPS = ['Đề bài', 'Duyệt lời giải', 'Video']
+
+/** Ba bước làm video, sáng bước đang ở. */
+export function Stepper({ status }: { status?: Job['status'] }) {
+  const now = !status ? 0 : ['cho_soan', 'dang_soan', 'cho_duyet', 'loi'].includes(status) ? 1 : 2
+  return (
+    <ol className="grid grid-cols-3 gap-2 text-center text-xs font-semibold sm:text-sm">
+      {STEPS.map((name, i) => (
+        <li
+          key={name}
+          aria-current={i === now ? 'step' : undefined}
+          className={`rounded-xl border px-2 py-2 ${i === now ? 'border-blue-600 bg-blue-600 text-white' : i < now ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-400'}`}
+        >
+          {i + 1}. {name}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+export function Shell({ email, badge, children }: { email?: string; badge?: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <header className="border-b border-slate-200 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <a
+              href="/"
+              aria-label="Về EduKit"
+              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-lg text-white shadow-md shadow-blue-500/20"
+            >
+              🎬
+            </a>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-bold sm:text-lg">Video giải Toán</h1>
+              <p className="truncate text-xs text-slate-500">{email ?? 'EduKit dành cho giáo viên'}</p>
+            </div>
+          </div>
+          {badge}
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl space-y-4 p-3 pb-10 sm:p-5">{children}</main>
+    </>
+  )
+}

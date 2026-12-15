@@ -1,0 +1,249 @@
+"""Bước 1: AI soạn lời giải + kịch bản -> script.json và loi_giai.md để giáo viên duyệt.
+Chạy: python soan.py de_bai.txt thu_muc_ra"""
+import json
+import os
+import sys
+from typing import Literal, Optional
+
+from pydantic import BaseModel
+
+from tinh import check_math
+from common import check_figure, prune_facts, read_options
+from goi_google import generate, make_client
+
+MODEL = os.environ.get("LLM_MODEL", "gemini-3.1-pro-preview")
+
+
+class Point(BaseModel):
+    name: str
+    x: float
+    y: float
+
+
+class Obj(BaseModel):
+    id: str
+    type: Literal["point", "segment", "polygon", "right_angle", "ticks"]
+    points: list[str]
+    count: Optional[int] = None
+    dashed: Optional[bool] = None
+
+
+class Check(BaseModel):
+    type: Literal["right_angle", "midpoint", "parallel", "perpendicular", "collinear", "length_ratio"]
+    points: list[str]
+    value: Optional[float] = None
+
+
+class Figure(BaseModel):
+    points: list[Point]
+    objects: list[Obj]
+    checks: list[Check]
+
+
+class Question(BaseModel):
+    label: str
+    text: str
+
+
+class Picture(BaseModel):
+    id: str
+    prompt: str
+
+
+class Solid(BaseModel):
+    id: str
+    kind: Literal["sphere", "cylinder", "cone", "box"]
+    name: str
+    r: str
+    d: str
+    h: str
+    fill: float
+    skin: str  # "dua", "ly" hoặc "" (Vertex không nhận enum có chuỗi rỗng)
+
+
+class Fact(BaseModel):
+    id: str
+    text: str
+
+
+class Chart(BaseModel):
+    kind: Literal["cot", "duong", "tron"]
+    title: str
+    labels: list[str]
+    values: list[float]
+
+
+class Visuals(BaseModel):
+    pictures: list[Picture]
+    solids: list[Solid]
+    facts: list[Fact]
+    chart: Optional[Chart] = None
+
+
+class Problem(BaseModel):
+    given: list[str]
+    questions: list[Question]
+
+
+class Scene(BaseModel):
+    id: str
+    part: str
+    question: str
+    read: int
+    say: str
+    subtitle: str
+    board: list[str]
+    show: list[str]
+    highlight: list[str]
+    view: list[str]
+    facts: list[str]
+    bars: list[str]
+    pin: str  # loại giấy ghim (xem hieu_ung.PINS), "" là không ghim
+    pin_text: str
+    mood: Literal["hao_hung", "vui_nhon", "bi_an", "hoi_hop", "nhan_manh", "tu_hao", "am_ap"]
+    sticker: Literal["chao", "suy_nghi", "y_tuong", "chu_y", "vui", "tuyet_voi", "tam_biet"]
+    bubble: str
+
+
+class Script(BaseModel):
+    title: str
+    problem: Problem
+    figure: Figure
+    visuals: Visuals
+    scenes: list[Scene]
+
+
+class Review(BaseModel):
+    ok: bool
+    errors: list[str]
+
+
+PROMPT = r"""Bạn là giáo viên Toán THCS Việt Nam. Soạn kịch bản video giải bài sau, đúng chương trình lớp của đề
+(chỉ dùng kiến thức học sinh đã học, lập luận chặt chẽ từng bước, có căn cứ).
+
+ĐỀ BÀI:
+{problem}
+
+QUY TẮC:
+- title: ngắn, ví dụ "Hình chữ nhật · Toán 8".
+- problem: chép NGUYÊN đề, công thức trong $...$. given: phần giả thiết tách thành từng câu ngắn, mỗi câu một thao tác
+  (một điểm mới hoặc một đường mới). questions: từng yêu cầu, label là "a", "b"... (đề một yêu cầu thì label "a").
+  Đánh số các mục từ 0: trước hết các câu given, tiếp đến các questions.
+
+TRÌNH TỰ VIDEO (bắt buộc):
+1. Cảnh đầu: part "Mở đầu", chào và giới thiệu dạng bài, read=-1, board rỗng.
+2. Phần "Đề bài": ĐỌC ĐỀ. Mỗi cảnh đọc đúng một mục của đề, read = số thứ tự mục đó (đủ tất cả, đúng thứ tự),
+   say đọc đúng nội dung mục đó (được thêm vài chữ dẫn dắt vui). board rỗng.
+   Bài có hình: cảnh đọc câu nào thì show đúng các đối tượng câu đó dựng nên, liệt kê THEO THỨ TỰ VẼ
+   (vẽ đến đâu học sinh thấy đến đó: điểm, cạnh, góc vuông, dấu bằng nhau). Đọc xong đề là hình đã vẽ xong phần giả thiết.
+3. Các phần giải "Câu a", "Câu b"...: question = label đang giải, read=-1. Đường kẻ phụ chỉ show khi giảng đến.
+4. Phần "Tổng kết".
+Các cảnh không giải câu nào thì question="".
+- Bài KHÔNG cần hình (đại số, số học...): figure.points, objects, checks đều rỗng.
+- figure.points: tọa độ CHÍNH XÁC, đúng tỉ lệ đề cho. Tên điểm một chữ in hoa.
+- figure.objects: segment (2 điểm), polygon (từ 3 điểm, để tô nền), right_angle (3 điểm, đỉnh góc ở giữa),
+  point (1 điểm, chỉ chấm điểm và tên, dùng khi điểm xuất hiện trước khi nối),
+  ticks (2 điểm, đánh dấu đoạn bằng nhau, count là số vạch). Đường kẻ thêm thì dashed=true.
+- figure.checks: khai báo MỌI tính chất hình phải thỏa (vuông góc, trung điểm, song song, thẳng hàng,
+  length_ratio với points=[A,B,C,D] và value = AB/CD).
+  THỨ TỰ điểm: right_angle=[cạnh, ĐỈNH, cạnh]; midpoint=[TRUNG ĐIỂM, đầu mút, đầu mút] (trung điểm đứng đầu);
+  parallel, perpendicular=[A,B,C,D] nghĩa là AB với CD; collinear=[A,B,C].
+- scenes: 10 đến 22 cảnh, mỗi cảnh một ý.
+  part: tiêu đề phần ("Mở đầu", "Đề bài", "Câu a", "Câu b", "Tổng kết").
+  say: lời giảng để máy đọc, KHÔNG có ký hiệu hay công thức, viết như đọc: "tam giác A B C", "A B bằng sáu xăng ti mét",
+       "B C bình phương". Tối đa 45 chữ. Giọng thầy Cú HÀI HƯỚC, VUI NHỘN, giàu cảm xúc:
+       cảm thán ("Ôi chà!", "Khoan khoan!", "Tèn ten!", "Hehe"), hỏi đố rồi mới trả lời, ví von dí dỏm gần gũi học trò,
+       khen ngợi động viên. Đùa nhẹ, lành mạnh, không lấn át và không làm sai nội dung toán.
+  subtitle: cùng nội dung với say nhưng viết bằng ký hiệu thường (ABC, 6 cm, BC²), không dùng LaTeX.
+  board: 0 đến 3 dòng NGẮN ghi lên bảng ở cảnh đó (chỉ dòng mới). Mỗi dòng là LaTeX chế độ văn bản,
+       công thức trong $...$, tiếng Việt có dấu viết trực tiếp, không dùng emoji, không dùng ký tự Unicode toán học,
+       không xuống dòng bằng \\.
+  show: id các đối tượng hình bắt đầu xuất hiện ở cảnh này. highlight: id cần làm nổi trong cảnh này.
+  Hình phải xuất hiện dần theo lời giảng.
+  mood: cảm xúc giọng đọc của cảnh. sticker: tư thế cú thầy giáo hợp với cảnh (cảnh đầu "chao", cảnh cuối "tam_biet",
+       ra đáp số "tuyet_voi", lưu ý lỗi hay sai "chu_y"). bubble: câu cảm thán trong bong bóng thoại, tối đa 4 chữ
+       tiếng Việt thường (không công thức, không emoji), để chuỗi rỗng nếu không cần.
+- visuals: CHỈ dùng cho bài toán THỰC TẾ không cần figure (nếu có figure thì pictures, solids, facts đều rỗng, chart=null).
+  pictures: tối đa 3 tranh gợi cảnh; prompt viết tiếng Anh, tả vật và hành động, TUYỆT ĐỐI không yêu cầu chữ hay số.
+  solids: khối hình học trong bài (sphere, cylinder, cone, box). r, d, h là nhãn kích thước lấy đúng từ đề, ví dụ
+          "6 cm" (r = bán kính, d = đường kính, h = chiều cao; box: r = dài, d = rộng); không có thì "". name: tên ngắn
+          ("Trái dừa", "Ly nước"). skin: "dua" nếu khối đó là trái dừa (sphere), "ly" nếu là ly/cốc (cylinder),
+          còn lại "". Vật đã có skin thì không cần vẽ lại bằng pictures. fill: phần chất lỏng trong khối từ 0 đến 1, không có chất lỏng thì 0.
+  facts: 3 đến 6 thẻ số liệu CHO TRONG ĐỀ (không ghi kết quả tính), mỗi thẻ rất ngắn, LaTeX chế độ văn bản,
+         ví dụ "Bán kính dừa: $6$ cm", "Hao hụt: $5\\%$".
+  chart: chỉ khi đề có biểu đồ hay bảng số liệu; chép đúng số trong đề (ghi cả số liệu đó vào given).
+         kind: "cot" (biểu đồ cột, bảng tần số), "duong" (biểu đồ đoạn thẳng, số liệu theo thời gian),
+         "tron" (biểu đồ quạt tròn); đề nói loại nào thì dùng loại đó.
+  scene.view: id của 1 hoặc 2 hình (picture, solid hoặc "chart") hiện từ cảnh này; [] là giữ hình đang có. Cảnh nào
+         cũng nên có hình để xem. scene.facts: id thẻ bắt đầu hiện (khi đọc đến số liệu đó). scene.bars: tên (label) các cột, điểm hoặc phần quạt cần làm
+         sáng; giữ nguyên danh sách ở mọi cảnh còn đang nói về chúng.
+- pin: giấy ghim nhắc bài, dùng cho mọi bài, CHỈ 2 đến 4 cảnh đáng nhớ nhất, cảnh khác để "". Giá trị:
+       "chu_y" (lỗi hay sai), "ghi_nho" (công thức, quy tắc), "phat_hien" (chìa khóa lời giải), "meo" (cách làm
+       nhanh), "dap_so" (kết quả). pin_text: tối đa 6 chữ tiếng Việt thường, không công thức, không ký hiệu.
+  Cảnh tổng kết: board ghi 2 đến 3 dòng chốt kiến thức và đáp số.
+"""
+
+REVIEW = """Bạn là tổ trưởng chuyên môn Toán. Tự giải đề rồi soát kịch bản JSON dưới đây.
+Chỉ báo lỗi THẬT SỰ về toán: kết quả sai, lập luận thiếu căn cứ, dùng kiến thức vượt lớp, lời giảng mâu thuẫn bảng hoặc hình,
+thiếu câu hỏi của đề. Không góp ý văn phong. ok=true nếu không có lỗi.
+
+ĐỀ BÀI:
+{problem}
+
+KỊCH BẢN:
+{script}
+"""
+
+
+def ask(client, prompt, schema):
+    r, data = generate(client, MODEL, prompt, schema, temperature=0.4)
+    u = r.usage_metadata
+    print(f"  token vào {u.prompt_token_count}, ra {(u.candidates_token_count or 0) + (u.thoughts_token_count or 0)}")
+    return data
+
+
+def main():
+    problem = open(sys.argv[1], encoding="utf-8").read().strip()
+    out = sys.argv[2]
+    os.makedirs(out, exist_ok=True)
+    style = read_options(out).get("style", "").strip()
+    client = make_client()
+
+    prompt = PROMPT.replace("{problem}", problem)
+    if style:
+        prompt += ("\nPHONG CÁCH LỜI GIẢNG do giáo viên chọn (chỉ áp dụng cho giọng điệu, xưng hô của say và bubble; "
+                   f"ưu tiên hơn mô tả giọng ở trên, không được đổi nội dung toán): «{style}»\n")
+    errors = []
+    for attempt in range(3):
+        print(f"Soạn lần {attempt + 1}...", flush=True)
+        extra = "" if not errors else (
+            "\n\nBẢN TRƯỚC:\n" + json.dumps(script, ensure_ascii=False) + "\n\nSỬA CÁC LỖI SAU:\n- " + "\n- ".join(errors))
+        script = ask(client, prompt + extra, Script)
+        prune_facts(script)
+        errors = check_figure(script)
+        if not errors:
+            print("Soát lời giải...", flush=True)
+            review = ask(client, REVIEW.replace("{problem}", problem)
+                         .replace("{script}", json.dumps(script, ensure_ascii=False)), Review)
+            errors = ([] if review["ok"] else review["errors"]) + check_math(script)  # máy tính lại, không tin AI
+        if not errors:
+            break
+        print("  Lỗi:", *errors, sep="\n  - ")
+
+    json.dump(script, open(f"{out}/script.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    md = [f"# {script['title']}", "", " ".join(script["problem"]["given"]), "",
+          *[f"{q['label']}) {q['text']}" for q in script["problem"]["questions"]], ""]
+    if errors:
+        md += ["**CÒN LỖI CHƯA SỬA ĐƯỢC:**", *[f"- {e}" for e in errors], ""]
+    part = None
+    for s in script["scenes"]:
+        if s["part"] != part:
+            part = s["part"]
+            md += [f"## {part}", ""]
+        md += [*[f"- {b}" for b in s["board"]], "", f"> ({s['id']}) {s['subtitle']}", ""]
+    open(f"{out}/loi_giai.md", "w", encoding="utf-8").write("\n".join(md))
+    print("Đã ghi", f"{out}/loi_giai.md")
+
+
+if __name__ == "__main__":
+    main()

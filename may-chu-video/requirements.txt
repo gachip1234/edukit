@@ -1,0 +1,8 @@
+manim==0.22.1
+google-genai
+google-auth[requests]
+google-api-python-client
+fastapi
+uvicorn[standard]
+python-multipart
+pypandoc-binary

@@ -1,0 +1,393 @@
+"""Máy chủ công cụ tạo video cho giáo viên được cấp quyền.
+
+Chạy thử trên máy:  DEV_LOGIN=email@... uvicorn server:app --port 8000
+Trên mây cần:       GOOGLE_CLIENT_ID, ADMIN_EMAIL, APP_SECRET, DATA_DIR (ổ lưu bền), ALLOWED_ORIGIN
+Lưu lên Drive (tùy chọn): DRIVE_REFRESH_TOKEN, DRIVE_CLIENT_ID, DRIVE_CLIENT_SECRET, DRIVE_FOLDER_ID
+"""
+import hashlib
+import hmac
+import json
+import os
+import queue
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
+from pydantic import BaseModel, Field
+
+import han_muc
+from tinh import check_math
+
+HERE = Path(__file__).parent
+DATA = Path(os.environ.get("DATA_DIR", HERE / "data")).resolve()
+JOBS = DATA / "jobs"
+JOBS.mkdir(parents=True, exist_ok=True)
+CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+ADMIN = os.environ.get("ADMIN_EMAIL", "").lower()
+DEV_LOGIN = os.environ.get("DEV_LOGIN", "").lower()  # chỉ có tác dụng với yêu cầu từ chính máy này
+SECRET = os.environ.get("APP_SECRET") or secrets.token_hex(32)
+QUALITY = os.environ.get("VIDEO_QUALITY", "qh")
+USAGE = DATA / "usage.json"  # lượt đã dùng trong ngày
+# nơi dựng tạm: ổ cục bộ. Không dùng %TEMP% của Windows vì dvisvgm (MiKTeX) không đổi được công thức ở đó
+WORK = Path(os.environ.get("WORK_DIR", HERE / "tmp")).resolve()
+WORK.mkdir(parents=True, exist_ok=True)
+
+VOICES = [
+    {"id": "Puck", "label": "Thầy vui tính (nam, tươi)"},
+    {"id": "Fenrir", "label": "Thầy sôi nổi (nam, hào hứng)"},
+    {"id": "Charon", "label": "Thầy điềm đạm (nam, trầm)"},
+    {"id": "Orus", "label": "Thầy nghiêm túc (nam, chắc)"},
+    {"id": "Sulafat", "label": "Cô ấm áp (nữ)"},
+    {"id": "Kore", "label": "Cô rõ ràng (nữ)"},
+    {"id": "Aoede", "label": "Cô nhẹ nhàng (nữ)"},
+    {"id": "Leda", "label": "Chị trẻ trung (nữ)"},
+    {"id": "Zephyr", "label": "Cô tươi sáng (nữ)"},
+]
+
+lock = threading.RLock()
+work: "queue.Queue[tuple[str, str]]" = queue.Queue()
+pending: list[tuple[str, str]] = []  # (mã việc, bước) đang chờ hoặc đang chạy, để ước lượng thời gian
+
+
+def read_json(path, default=None):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default
+
+
+def write_json(path, value):
+    tmp = Path(f"{path}.tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ------------------------------------------------------------------ đăng nhập và phân quyền
+def teachers():
+    return read_json(DATA / "teachers.json", [])
+
+
+def current_user(request: Request, authorization: str = Header("")):
+    local = request.client and request.client.host in ("127.0.0.1", "::1")
+    if DEV_LOGIN and local and not CLIENT_ID:
+        return {"email": DEV_LOGIN, "admin": True}
+    token = authorization.removeprefix("Bearer ").strip()
+    if not token or not CLIENT_ID:
+        raise HTTPException(401, "Bạn chưa đăng nhập.")
+    try:
+        info = id_token.verify_oauth2_token(token, google_requests.Request(), CLIENT_ID)
+    except ValueError:
+        raise HTTPException(401, "Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.")
+    email = info.get("email", "").lower()
+    if not info.get("email_verified") or (email != ADMIN and email not in teachers()):
+        raise HTTPException(403, "Tài khoản này chưa được cấp quyền. Liên hệ quản trị viên.")
+    return {"email": email, "admin": email == ADMIN}
+
+
+def admin_only(user=Depends(current_user)):
+    if not user["admin"]:
+        raise HTTPException(403, "Chỉ quản trị viên.")
+    return user
+
+
+# ------------------------------------------------------------------ ước lượng thời gian
+def stats():
+    return read_json(DATA / "stats.json", {"soan": 100.0, "video": 420.0})
+
+
+def record(stage, seconds):
+    with lock:
+        s = stats()
+        s[stage] = round(0.6 * s[stage] + 0.4 * seconds, 1)
+        write_json(DATA / "stats.json", s)
+
+
+def eta(job_id):
+    """Số giây còn lại, gồm cả các việc xếp trước."""
+    s, total = stats(), 0.0
+    for jid, stage in list(pending):
+        cost = s[stage]
+        meta = read_json(JOBS / jid / "job.json", {})
+        if meta.get("started"):
+            cost = max(cost - (time.time() - meta["started"]), 30)
+        total += cost
+        if jid == job_id:
+            return int(total)
+    return None
+
+
+# ------------------------------------------------------------------ xử lý nền (mỗi lúc một việc)
+def update(job_id, **changes):
+    with lock:
+        path = JOBS / job_id / "job.json"
+        meta = read_json(path)
+        meta.update(changes)
+        write_json(path, meta)
+
+
+def reason(log):
+    """Câu báo lỗi cho giáo viên, theo nhật ký."""
+    if re.search(r"RESOURCE_EXHAUSTED|\b429\b|UNAVAILABLE|\b503\b", log):
+        return "Google đang quá tải hoặc hết hạn mức. Hãy thử lại sau vài phút."
+    if re.search(r"PERMISSION_DENIED|UNAUTHENTICATED|\b40[13]\b|NOT_FOUND", log):
+        return "Máy chủ chưa được Google cho phép. Hãy báo quản trị viên."
+    if re.search(r"SAFETY|PROHIBITED_CONTENT|blocked", log):
+        return "Google từ chối nội dung này. Hãy kiểm tra lại đề bài và phong cách giọng đọc."
+    return "Tạo không thành công. Hãy thử lại hoặc sửa đề bài cho rõ hơn."
+
+
+def run_step(job_id, stage):
+    job = JOBS / job_id
+    started = time.time()
+    update(job_id, status="dang_soan" if stage == "soan" else "dang_dung", started=started, step="")
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    # dựng trong thư mục tạm (ổ mây gắn ngoài ghi chậm), xong mới chép kết quả về
+    with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+        tmp = Path(tmp) / "job"
+        shutil.copytree(job, tmp, ignore=shutil.ignore_patterns("media", "*.mp4"))
+        cmd = ([sys.executable, HERE / "soan.py", tmp / "de_bai.txt", tmp] if stage == "soan"
+               else [sys.executable, HERE / "tao_video.py", tmp, QUALITY])
+        with open(job / f"{stage}.log", "w", encoding="utf-8") as log:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                                    text=True, encoding="utf-8", errors="replace")
+            killer = threading.Timer(3600, proc.kill)
+            killer.start()
+            for line in proc.stdout:
+                log.write(line)
+                if line.startswith("@@"):
+                    update(job_id, step=line[2:].strip())
+            code = proc.wait()
+            killer.cancel()
+        if code:
+            raise RuntimeError(reason((job / f"{stage}.log").read_text(encoding="utf-8", errors="replace")))
+        keep = ["script.json", "loi_giai.md"] if stage == "soan" else ["video.mp4", "video.srt", "soat.json"]
+        for name in keep:
+            shutil.copy(tmp / name, job / name)
+        for folder in ("audio", "pictures"):  # giữ lại để tạo lại không phải trả phí lần nữa
+            if stage == "video" and (tmp / folder).exists():
+                shutil.copytree(tmp / folder, job / folder, dirs_exist_ok=True)
+    record(stage, time.time() - started)
+
+
+def worker():
+    while True:
+        job_id, stage = work.get()
+        try:
+            run_step(job_id, stage)
+            if stage == "soan":
+                update(job_id, status="cho_duyet", started=None)
+            else:
+                changes = {"status": "xong", "started": None, "warning": ""}
+                check = read_json(JOBS / job_id / "soat.json", {})
+                if check.get("bad"):
+                    changes["warning"] = "Máy soát giọng còn nghi ngờ một số đoạn, hãy nghe lại: " + check["text"]
+                if os.environ.get("DRIVE_REFRESH_TOKEN"):
+                    try:
+                        from drive import upload
+
+                        meta = read_json(JOBS / job_id / "job.json")
+                        changes["drive_url"] = upload(JOBS / job_id / "video.mp4", f"{meta['title'][:60]}.mp4", meta["owner"])
+                    except Exception as e:  # video vẫn tải trực tiếp được
+                        print("Lỗi Drive:", e, flush=True)
+                update(job_id, **changes)
+        except Exception as e:
+            print(f"Việc {job_id} lỗi: {e}", flush=True)
+            refund(job_id)
+            update(job_id, status="loi", started=None, error=str(e)[:300])
+        finally:
+            pending.remove((job_id, stage))
+
+
+def charge(user, kind):
+    """Trừ một lượt trước khi xếp việc. Gọi trong khóa."""
+    day = han_muc.take(USAGE, user["email"], kind, unlimited=user["admin"])
+    if day is None:
+        raise HTTPException(429, f"Hôm nay thầy/cô đã dùng hết {han_muc.LIMITS[kind]} lượt "
+                                 f"{han_muc.NAMES[kind]}. Lượt mới mở lại lúc 0 giờ.")
+    return {"email": user["email"], "kind": kind, "day": day}
+
+
+def refund(job_id):
+    """Việc lỗi thì trả lại lượt."""
+    with lock:
+        used = (read_json(JOBS / job_id / "job.json") or {}).get("charged")
+        if used:
+            if used["day"] == han_muc.now().strftime("%Y-%m-%d"):  # qua ngày thì lượt đã làm mới
+                han_muc.change(USAGE, used["email"], used["kind"], -1, used["day"])
+            update(job_id, charged=None)
+
+
+def enqueue(job_id, stage):
+    update(job_id, status="cho_soan" if stage == "soan" else "cho_dung", error="")
+    pending.append((job_id, stage))
+    work.put((job_id, stage))
+
+
+threading.Thread(target=worker, daemon=True).start()
+# việc đang dở khi máy chủ khởi động lại: báo lỗi để giáo viên bấm làm lại
+for path in JOBS.glob("*/job.json"):
+    if read_json(path)["status"] in ("cho_soan", "dang_soan", "cho_dung", "dang_dung"):
+        refund(path.parent.name)
+        update(path.parent.name, status="loi", started=None, error="Máy chủ khởi động lại, hãy tạo lại.")
+
+app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"],
+                   allow_origins=os.environ.get("ALLOWED_ORIGIN", "http://localhost:5173").split(","))
+
+
+def sign(job_id, expires):
+    return hmac.new(SECRET.encode(), f"{job_id}:{expires}".encode(), hashlib.sha256).hexdigest()
+
+
+def load(job_id, user):
+    if not re.fullmatch(r"[0-9a-f]{16}", job_id):
+        raise HTTPException(404)
+    meta = read_json(JOBS / job_id / "job.json")
+    if not meta or (meta["owner"] != user["email"] and not user["admin"]):
+        raise HTTPException(404, "Không tìm thấy.")
+    return meta
+
+
+def view(job_id, meta, full=False):
+    out = {k: meta.get(k) for k in ("status", "step", "title", "created", "error", "warning", "drive_url")}
+    out["id"] = job_id
+    out["eta"] = eta(job_id)
+    if meta["status"] == "xong":
+        expires = int(time.time()) + 3600
+        out["download"] = f"/jobs/{job_id}/video?expires={expires}&sig={sign(job_id, expires)}"
+    if full and (JOBS / job_id / "script.json").exists():
+        out["script"] = read_json(JOBS / job_id / "script.json")
+        out["math_notes"] = check_math(out["script"])  # tính lại sau cả khi giáo viên sửa
+        out["review_notes"] = (JOBS / job_id / "loi_giai.md").read_text(encoding="utf-8").partition("## ")[0]
+    return out
+
+
+@app.get("/config")
+def config():
+    return {"client_id": CLIENT_ID, "voices": VOICES, "estimate": stats(), "quota": han_muc.LIMITS}
+
+
+@app.get("/me")
+def me(user=Depends(current_user)):
+    return {**user, "left": None if user["admin"] else han_muc.left(USAGE, user["email"])}
+
+
+class NewJob(BaseModel):
+    problem: str = Field(min_length=15, max_length=3000)
+    voice: str
+    style: str = Field("", max_length=300)
+
+
+@app.post("/extract")
+def extract(file: UploadFile = File(...), user=Depends(current_user)):
+    """Đọc đề từ tệp. Tệp chỉ nằm trong bộ nhớ, không lưu lại."""
+    from doc_de import MAX_BYTES, read_problems
+
+    today = time.strftime("%Y-%m-%d")
+    with lock:  # mỗi lần đọc đều tính phí
+        usage = read_json(DATA / "extract.json", {})
+        if usage.get("day") != today:
+            usage = {"day": today}
+        if usage.get(user["email"], 0) >= 30 and not user["admin"]:
+            raise HTTPException(429, "Hôm nay thầy/cô đã tải tệp quá 30 lần.")
+        usage[user["email"]] = usage.get(user["email"], 0) + 1
+        write_json(DATA / "extract.json", usage)
+    try:
+        return read_problems(file.file.read(MAX_BYTES + 1))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except Exception as e:
+        print("Lỗi đọc tệp:", e, flush=True)
+        raise HTTPException(502, "Chưa đọc được tệp, hãy thử lại sau ít phút.")
+
+
+@app.post("/jobs")
+def create(body: NewJob, user=Depends(current_user)):
+    if body.voice not in {v["id"] for v in VOICES}:
+        raise HTTPException(422, "Giọng đọc không hợp lệ.")
+    with lock:
+        charged = charge(user, "soan")
+        job_id = secrets.token_hex(8)
+        job = JOBS / job_id
+        job.mkdir()
+        (job / "de_bai.txt").write_text(body.problem, encoding="utf-8")
+        write_json(job / "options.json", {"voice": body.voice, "style": body.style})
+        write_json(job / "job.json", {"owner": user["email"], "title": body.problem[:200], "status": "",
+                                      "created": han_muc.now().strftime("%Y-%m-%d %H:%M"), "charged": charged})
+        enqueue(job_id, "soan")
+    return view(job_id, read_json(job / "job.json"))
+
+
+@app.get("/jobs")
+def list_jobs(user=Depends(current_user)):
+    mine = [(p.parent.name, m) for p in JOBS.glob("*/job.json") if (m := read_json(p))["owner"] == user["email"]]
+    return [view(i, m) for i, m in sorted(mine, key=lambda x: x[1]["created"], reverse=True)[:30]]
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str, user=Depends(current_user)):
+    return view(job_id, load(job_id, user), full=True)
+
+
+class SceneEdit(BaseModel):
+    say: str = Field(min_length=1, max_length=600)
+    subtitle: str = Field(max_length=600)
+    board: list[str] = Field(max_length=4)
+
+
+class Approve(BaseModel):
+    scenes: list[SceneEdit]
+    voice: str
+    style: str = Field("", max_length=300)
+
+
+@app.put("/jobs/{job_id}/approve")
+def approve(job_id: str, body: Approve, user=Depends(current_user)):
+    meta = load(job_id, user)
+    if meta["status"] not in ("cho_duyet", "xong", "loi") or not (JOBS / job_id / "script.json").exists():
+        raise HTTPException(409, "Chưa thể tạo video lúc này.")
+    script = read_json(JOBS / job_id / "script.json")
+    if len(body.scenes) != len(script["scenes"]) or body.voice not in {v["id"] for v in VOICES}:
+        raise HTTPException(422, "Dữ liệu không khớp kịch bản.")
+    for scene, edit in zip(script["scenes"], body.scenes):
+        scene.update(edit.model_dump())
+    with lock:
+        write_json(JOBS / job_id / "script.json", script)
+        write_json(JOBS / job_id / "options.json", {"voice": body.voice, "style": body.style})
+        update(job_id, charged=charge(user, "video"))
+        enqueue(job_id, "video")
+    return view(job_id, read_json(JOBS / job_id / "job.json"))
+
+
+@app.get("/jobs/{job_id}/video")
+def download(job_id: str, expires: int, sig: str):
+    if not re.fullmatch(r"[0-9a-f]{16}", job_id) or expires < time.time() or not hmac.compare_digest(sig, sign(job_id, expires)):
+        raise HTTPException(403, "Liên kết tải đã hết hạn, hãy tải lại trang.")
+    return FileResponse(JOBS / job_id / "video.mp4", media_type="video/mp4", filename=f"video-toan-{job_id}.mp4")
+
+
+class Teachers(BaseModel):
+    emails: list[str] = Field(max_length=500)
+
+
+@app.get("/admin/teachers")
+def get_teachers(user=Depends(admin_only)):
+    return teachers()
+
+
+@app.put("/admin/teachers")
+def put_teachers(body: Teachers, user=Depends(admin_only)):
+    emails = sorted({e.strip().lower() for e in body.emails if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e.strip())})
+    write_json(DATA / "teachers.json", emails)
+    return emails

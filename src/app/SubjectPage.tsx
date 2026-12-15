@@ -33,6 +33,24 @@ export const SubjectPage: React.FC<{ subjectId: SubjectId }> = ({ subjectId }) =
               </a>
             </article>
           ))}
+          {/* Tạo video là trang riêng (/video/), chỉ hiện khi đã cấu hình máy chủ */}
+          {subjectId === 'toan' && (import.meta.env.DEV || import.meta.env.VITE_VIDEO_API) && (
+            <article className="bg-white border border-slate-200 rounded-3xl p-5 flex flex-col gap-3.5">
+              <div className={`h-44 rounded-xl flex items-center justify-center text-6xl ${subject.badge}`} aria-hidden="true">
+                🎬
+              </div>
+              <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
+                Video giải Toán
+                <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">Mới</span>
+              </h2>
+              <p className="flex-1 text-sm leading-relaxed text-slate-600">
+                Gõ đề hoặc tải PDF, Word, ảnh chụp; AI soạn lời giải để thầy/cô duyệt rồi dựng video có giọng đọc. Dành cho giáo viên được cấp quyền.
+              </p>
+              <a href="/video/" className="h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center">
+                Mở công cụ
+              </a>
+            </article>
+          )}
         </div>
 
         {subject.planned.length > 0 && (

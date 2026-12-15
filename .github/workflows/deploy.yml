@@ -35,6 +35,9 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          # địa chỉ máy chủ tạo video: Settings > Secrets and variables > Actions > Variables
+          VITE_VIDEO_API: ${{ vars.VITE_VIDEO_API }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

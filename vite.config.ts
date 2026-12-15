@@ -10,4 +10,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  build: {
+    // hai trang: ứng dụng vẽ hình (/) và công cụ tạo video (/video/)
+    rolldownOptions: { input: { main: 'index.html', video: 'video/index.html' } },
+  },
 })

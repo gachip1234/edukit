@@ -20,6 +20,7 @@ import {
   Wand2,
   Eye,
   Shapes,
+  Clapperboard,
 } from 'lucide-react';
 
 interface HeaderBarProps {
@@ -201,6 +202,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       {/* Các nút luôn hiện: thu phóng (màn hình rộng), sao chép ảnh, trợ lý AI, menu Thêm */}
       <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
         <div className="hidden lg:flex">{zoomControls}</div>
+
+        {/* Công cụ tạo video giải Toán: chỉ hiện khi đã cấu hình máy chủ */}
+        {(import.meta.env.DEV || import.meta.env.VITE_VIDEO_API) && (
+          <a
+            href="/video/"
+            title="Tạo video hướng dẫn giải Toán"
+            aria-label="Tạo video giải Toán"
+            className="flex items-center gap-1.5 px-2.5 md:px-3 py-2 rounded-xl text-xs font-bold text-white bg-rose-500 hover:bg-rose-600"
+          >
+            <Clapperboard className="w-4 h-4" />
+            <span className="hidden sm:inline">Tạo video</span>
+          </a>
+        )}
 
         <button
           onClick={onCopyAll}

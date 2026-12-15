@@ -1,0 +1,474 @@
+"""Bước 3: bộ dựng cố định (Manim). AI chỉ cung cấp dữ liệu trong script.json, không chạy mã do AI viết.
+Chạy: JOB=thu_muc_ra manim -qh dung.py Video"""
+import json
+import os
+import re
+import sys
+import wave
+from pathlib import Path
+
+import numpy as np
+from manim import *
+
+sys.path.insert(0, str(Path(__file__).parent))
+from hieu_ung import (PINS, border, chime, curtain, drop_out, flicker, neon, ornament, pin_in, pin_note,  # noqa: E402
+                      slide_out, upper, whoosh)
+from minh_hoa import Visuals  # noqa: E402
+
+JOB = os.environ["JOB"]
+SCRIPT = json.load(open(f"{JOB}/script.json", encoding="utf-8"))
+AUDIO = json.load(open(f"{JOB}/audio.json"))
+
+config.background_color = "#0d1726"
+GOLD_K, CORAL, TEAL, SKY, MUTED, PAPER = "#FFC857", "#FF7F6B", "#4ECDC4", "#6FA8FF", "#8A97AD", "#13233a"
+PAD = 0.45
+TPL = TexTemplate()
+TPL.add_to_preamble(r"\usepackage[T5]{fontenc}\usepackage[utf8]{inputenc}\usepackage{amsmath,amssymb}")
+
+# các lệnh LaTeX đọc/ghi file hoặc chạy chương trình: không cho phép trong dữ liệu do AI/người dùng tạo
+BANNED = ("\\input", "\\include", "\\write", "\\open", "\\read", "\\usepackage", "\\catcode", "\\def", "\\csname",
+          "\\let", "\\loop", "\\newcommand", "^^")
+
+HAS_FIG = bool(SCRIPT["figure"]["points"])
+SPLIT = HAS_FIG or any((SCRIPT.get("visuals") or {}).values())  # có hình bên trái thì chữ ở nửa phải
+STICKERS = Path(__file__).parent / "assets" / "stickers"
+OWL_AT = np.array([-5.95, -2.75, 0])
+BUBBLE_AT = np.array([-3.6, -2.55, 0]) if SPLIT else np.array([-5.7, -1.45, 0])
+PIN_AT, PIN_W = (np.array([-3.35, -2.75, 0]), 2.6) if SPLIT else (np.array([-5.6, -1.15, 0]), 2.2)
+# có hình: chữ ở nửa phải; không hình: đề chiếm cả chiều ngang, bảng chừa chỗ cho cú
+CARD_X, CARD_W = (0.15, 6.6) if SPLIT else (-6.7, 13.4)
+BOARD_X, BOARD_W = (0.15, 6.6) if SPLIT else (-4.3, 11.0)
+CARD_TOP, BOARD_BOTTOM = 2.55, -3.75
+
+
+def safe(s):
+    if any(b in s for b in BANNED):
+        raise ValueError(f"Lệnh LaTeX bị cấm trong: {s}")
+    # % và # chưa thoát sẽ làm LaTeX nuốt mất phần sau hoặc báo lỗi
+    return re.sub(r"(?<!\\)([%#])", r"\\\1", s)
+
+
+def para(s, size, color=WHITE, width=BOARD_W):
+    s = safe(s)
+    cm = width * 1.12 * 32 / size  # bề rộng parbox để chữ tự xuống dòng vừa khung
+    m = Tex(r"\parbox{" + f"{cm:.1f}" + r"cm}{\raggedright " + s + "}", tex_template=TPL, font_size=size, color=color)
+    if m.width > width:
+        m.scale_to_fit_width(width)
+    return m
+
+
+def card(rows):
+    """Khung đề bài: rows = [(chuỗi, cỡ chữ, màu)]."""
+    rows = [r for r in rows if r[0].strip()]  # đề đại số có thể không có câu giả thiết
+    body = VGroup(*[para(t, size, color, CARD_W - 0.4) for t, size, color in rows]).arrange(DOWN, aligned_edge=LEFT,
+                                                                                          buff=0.14)
+    bg = RoundedRectangle(width=CARD_W, height=body.height + 0.35, corner_radius=0.16, stroke_color=SKY,
+                          stroke_width=2.5, fill_color=PAPER, fill_opacity=1)
+    bg.move_to([CARD_X, CARD_TOP, 0], aligned_edge=UL)
+    body.move_to(bg.get_corner(UL) + np.array([0.2, -0.17, 0]), aligned_edge=UL)
+    return VGroup(bg, body)
+
+
+def make_sfx(path, f0, f1, dur, vol):
+    """Âm hiệu ứng tự tổng hợp (không dùng file có bản quyền)."""
+    t = np.linspace(0, dur, int(44100 * dur), endpoint=False)
+    data = np.sin(2 * np.pi * np.cumsum(np.linspace(f0, f1, len(t))) / 44100) * np.exp(-4 * t / dur) * vol
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes((data * 32767).astype(np.int16).tobytes())
+    return path
+
+
+def bubble(text):
+    if not text:
+        return Group()
+    if any(c in text for c in "\\^"):
+        raise ValueError(f"bubble không được chứa lệnh LaTeX: {text}")
+    for c in "$&_{}~":
+        text = text.replace(c, "")
+    text = safe(text)
+    label = Tex(r"\textbf{" + text + "}", tex_template=TPL, font_size=36, color="#0d1726")
+    if label.width > 2.6:
+        label.scale_to_fit_width(2.6)
+    bg = RoundedRectangle(width=label.width + 0.5, height=label.height + 0.4, corner_radius=0.25,
+                          fill_color=WHITE, fill_opacity=1, stroke_color=GOLD_K, stroke_width=5)
+    group = VGroup(bg, label.move_to(bg))
+    group.move_to(BUBBLE_AT, aligned_edge=LEFT).shift(LEFT * 0.8)
+    return Group(group).set_z_index(5)
+
+
+def confetti(center):
+    colors = [GOLD_K, CORAL, TEAL, "#8BD17C", SKY, "#F78FB3"]
+    anims = []
+    for k in range(24):
+        ang, r = TAU * k / 24, 1.1 + 0.55 * (k % 3)
+        piece = (Star(5, outer_radius=0.13, stroke_width=0, fill_opacity=1) if k % 2 else Square(0.14, stroke_width=0,
+                 fill_opacity=1)).set_color(colors[k % len(colors)]).move_to(center)
+        end = center + r * np.array([np.cos(ang), np.sin(ang), 0])
+        anims.append(Succession(piece.animate(run_time=0.55, rate_func=rate_functions.ease_out_cubic)
+                                .move_to(end).rotate(PI), FadeOut(piece, shift=DOWN * 0.3, run_time=0.35)))
+    return anims
+
+
+class Video(Scene):
+    def construct(self):
+        self.build_figure()
+        self.pop = make_sfx(f"{JOB}/pop.wav", 380, 900, 0.12, 0.25)
+        self.ding = make_sfx(f"{JOB}/ding.wav", 1320, 1320, 0.7, 0.2)
+        self.whoosh = whoosh(f"{JOB}/whoosh.wav")
+        self.chime = chime(f"{JOB}/chime.wav")
+        self.owl, self.pose, self.talk = None, None, Group()
+        frame_lines = border()
+        given = SCRIPT["problem"]["given"]
+        questions = SCRIPT["problem"]["questions"]
+        asked = [q["text"] if len(questions) == 1 else f"{q['label']}) {q['text']}" for q in questions]
+        items = given + asked
+        visuals = Visuals(SCRIPT, JOB, lambda t, size, color: Tex(safe(t), tex_template=TPL, font_size=size, color=color))
+        stage, stage_key, chips = Group(), None, []
+        note, underline = None, None
+        marks, dimmed, mark_key = VGroup(), [], ()
+
+        title_tex = r"\textbf{" + upper(safe(SCRIPT["title"])).replace("·", r"$\cdot$") + "}"
+        title = Tex(title_tex, tex_template=TPL, font_size=38, color=GOLD_K).to_edge(UP, buff=0.3)
+        if title.width > 9:
+            title.scale_to_fit_width(9)
+        under_title = ornament().move_to([0, 3.08, 0])
+        divider = Line([-0.1, 2.9, 0], [-0.1, -3.75, 0], color=MUTED, stroke_width=1.5)
+        intro = Tex(title_tex, tex_template=TPL, font_size=76, color=GOLD_K).shift(UP * 0.6)
+        if intro.width > 12:
+            intro.scale_to_fit_width(12)
+
+        header, part, frame, frame_key = None, None, None, None
+        board, cursor, shown, read, timeline, started = VGroup(), 0.0, set(), [], [], False
+        for i, (sc, au) in enumerate(zip(SCRIPT["scenes"], AUDIO)):
+            opening = i == 0 and sc["read"] < 0
+            new_part = i > 0 and sc["part"] != part
+
+            # ---- sang phần mới: lật trang, dọn sạch chữ cũ rồi mới giảng tiếp
+            if new_part:
+                part = sc["part"]
+                sheets = self.cover_in(part)
+                old = [m for m in (intro, underline, header, frame, board, note) if m is not None]
+                self.remove(*old, *self.talk)
+                if len(board):
+                    self.remove(*board)
+                self.talk, note, frame, frame_key, board, cursor = Group(), None, None, None, VGroup(), None
+                if stage_key is None and len(stage):  # tranh ở trang chào không theo sang trang sau
+                    self.remove(stage, *stage)
+                    stage = Group()
+                if not started:
+                    started = True
+                    self.add(title, under_title, *([divider] if SPLIT else []))
+                header = self.header(part)
+                self.add(header)
+                self.cover_out(sheets)
+
+            start = self.renderer.time
+            self.add_sound(au["file"])
+            used = 0.0
+
+            if opening:
+                underline = neon(Line(LEFT, RIGHT).set_length(intro.width).next_to(intro, DOWN, buff=0.25), TEAL, 0.8)
+                self.add_sound(self.whoosh)
+                self.play(Create(frame_lines), Write(intro), run_time=1.2)
+                self.play(FadeIn(underline, rate_func=flicker), run_time=0.5)
+                used += 1.7
+            elif not started:  # kịch bản không có cảnh chào
+                started = True
+                part = sc["part"]
+                header = self.header(part)
+                self.add_sound(self.whoosh)
+                self.play(Create(frame_lines), FadeIn(title, under_title, header, shift=DOWN * 0.3),
+                          *([Create(divider)] if SPLIT else []), run_time=0.9)
+                used += 0.9
+
+            pin = sc.get("pin") if sc.get("pin") in PINS else None
+            if note is not None and pin:
+                self.play(drop_out(note), run_time=0.35)
+                used += 0.35
+                note = None
+            # đang có giấy ghim thì không bật bong bóng thoại đè lên
+            used += self.actor({**sc, "bubble": ""} if pin or note is not None else sc)
+            if pin and pin != "dap_so":
+                note, took = self.stick(pin, sc)
+                used += took
+
+            # ---- khung đề bài: đang đọc thì hiện dần từng câu, đang giải thì giữ giả thiết + câu đang làm
+            if sc["read"] >= 0:
+                read.append(sc["read"])
+                key = ("read", len(read))
+                rows = [(items[j], 32 if len(" ".join(items)) < 320 else 27,
+                         GOLD_K if j == sc["read"] else WHITE) for j in read]
+            elif not opening:
+                current = [t for q, t in zip(questions, asked) if q["label"] == sc["question"]]
+                key = ("solve", sc["question"])
+                rows = [(" ".join(given), 24, WHITE)] + [(t, 27, GOLD_K) for t in current or asked]
+                if visuals:  # số liệu đã nằm trên thẻ bên trái
+                    rows = rows[1:]
+            else:
+                key, rows = None, []
+            if rows and key != frame_key:
+                new_frame = card(rows)
+                if new_frame.height > 3.3 and key[0] == "solve" and len(rows) > 1 and given and not visuals:  # đề dài: chỉ giữ câu hỏi
+                    new_frame = card(rows[1:])
+                reading = frame and key[0] == frame_key[0] == "read" and len(new_frame[1]) > len(frame[1])
+                outs = []
+                if len(board):
+                    outs.append(slide_out(board))
+                    board, cursor = VGroup(), None
+                if reading:  # khung nở thêm, câu cũ giữ nguyên, chỉ câu mới trượt vào
+                    old = len(frame[1])
+                    self.play(*outs, ReplacementTransform(frame[0], new_frame[0]),
+                              *[ReplacementTransform(a, b) for a, b in zip(frame[1], new_frame[1][:old])],
+                              *[FadeIn(m, shift=UP * 0.2) for m in new_frame[1][old:]], run_time=0.55)
+                    self.remove(new_frame[0], *new_frame[1])
+                    self.add(new_frame)
+                else:
+                    if frame:
+                        outs.append(FadeOut(frame, shift=UP * 0.3))
+                    self.play(*outs, FadeIn(new_frame, shift=UP * 0.3), run_time=0.55)
+                used += 0.55
+                frame, frame_key, cursor = new_frame, key, None
+            top = (frame[0].get_bottom()[1] if frame else CARD_TOP) - 0.28
+            if cursor is None:
+                cursor = top
+
+            # ---- hình minh họa thực tế
+            want = tuple(sc.get("view") or [])
+            if want and want != stage_key:
+                new_stage = visuals.view(want)
+                if len(new_stage):
+                    if opening:
+                        self.play(VGroup(intro, underline).animate.shift(UP * 1.7), run_time=0.4)
+                        self.remove(intro, underline)
+                        self.add(intro, underline)
+                        new_stage.scale(1.15).move_to(DOWN * 0.45)
+                        used += 0.4
+                    if len(stage):
+                        self.play(drop_out(stage), *([FadeOut(marks)] if len(marks) else []), run_time=0.45)
+                        used += 0.45
+                        marks, dimmed, mark_key = VGroup(), [], ()
+                    self.add_sound(self.pop)
+                    used += visuals.enter(self, new_stage)
+                    stage, stage_key = new_stage, None if opening else want  # cảnh sau đưa tranh về chỗ
+                    if visuals.pouring(want):
+                        used += visuals.pour(self)
+            for fid in sc.get("facts") or []:
+                if fid in visuals.facts and fid not in chips and len(chips) < 6:
+                    chip = visuals.chip(fid, len(chips))
+                    chips.append(fid)
+                    self.add_sound(self.pop)
+                    self.play(FadeIn(chip, shift=UP * 0.25), run_time=0.4)
+                    used += 0.4
+            # cột, điểm, phần quạt đang nói đến: viền neon sáng suốt đoạn, phần khác mờ đi
+            want_marks = tuple(sc.get("bars") or []) if stage_key and "chart" in stage_key else ()
+            if want_marks != mark_key:
+                frames, others = visuals.focus(want_marks) if want_marks else (VGroup(), [])
+                anims = [m.animate.set_opacity(1) for m in dimmed if m not in others]
+                anims += [m.animate.set_opacity(0.25) for m in others]
+                if len(marks):
+                    anims.append(FadeOut(marks))
+                if anims:
+                    self.play(*anims, run_time=0.4)
+                    used += 0.4
+                if len(frames):
+                    self.add_sound(self.ding)
+                    self.play(FadeIn(frames, rate_func=flicker), run_time=0.7)
+                    used += 0.7
+                marks, dimmed, mark_key = frames, others, want_marks
+
+            # ---- vẽ hình theo đúng trình tự
+            new = [o for o in sc["show"] if o not in shown]
+            if new:
+                each = max(0.5, min(1.1, (au["dur"] - used) / len(new)))
+                for oid in new:
+                    shown.add(oid)
+                    used += self.draw(oid, each)
+
+            glows = VGroup(*[self.glow(o) for o in sc["highlight"] if o in shown])
+            if len(glows):
+                self.play(FadeIn(glows, rate_func=flicker), run_time=0.6)
+                used += 0.6
+
+            for line in sc["board"]:
+                m = para(line, 32)
+                if cursor - m.height < BOARD_BOTTOM and len(board):
+                    self.play(slide_out(board), run_time=0.45)
+                    used += 0.45
+                    board, cursor = VGroup(), top
+                m.move_to([BOARD_X, cursor, 0], aligned_edge=UL)
+                cursor -= m.height + 0.28
+                board.add(m)
+                self.play(FadeIn(m, shift=RIGHT * 0.2), run_time=0.8)
+                used += 0.8
+
+            if sc["sticker"] == "tuyet_voi" and sc["board"]:  # đóng khung neon cho kết quả
+                box = neon(SurroundingRectangle(board[-1], buff=0.12, corner_radius=0.1), GOLD_K, 0.7)
+                self.play(FadeIn(box, rate_func=flicker), run_time=0.7)
+                board.add(box)
+                used += 0.7
+
+            if pin == "dap_so":  # đáp số chỉ được ghim sau khi bảng đã tính ra
+                note, took = self.stick(pin, sc)
+                used += took
+
+            self.wait(max(au["dur"] + PAD - used, 0.1))
+            if len(glows):
+                self.play(FadeOut(glows), run_time=0.2)
+            timeline.append([start, start + au["dur"], sc["subtitle"]])
+        self.wait(0.6)
+        for m in self.mobjects:
+            m.clear_updaters()
+        self.play(*[FadeOut(m) for m in self.mobjects], run_time=0.9)
+        json.dump(timeline, open(f"{JOB}/timeline.json", "w", encoding="utf-8"), ensure_ascii=False)
+
+    def header(self, name):
+        tex = Tex(r"\textbf{" + upper(safe(name)) + "}", tex_template=TPL, font_size=30, color=TEAL)
+        return tex.move_to([-6.7, 3.55, 0], aligned_edge=UL)
+
+    def cover_in(self, name):
+        """Ba dải màu quét vào che kín trang cũ, hiện tên phần mới."""
+        label = Tex(r"\textbf{" + upper(safe(name)) + "}", tex_template=TPL, font_size=64, color=GOLD_K)
+        sheets = curtain(label)
+        for sheet in sheets:
+            sheet.shift(RIGHT * 17)
+        self.add_sound(self.whoosh)
+        self.play(LaggedStart(*[s.animate.shift(LEFT * 17) for s in sheets], lag_ratio=0.18), run_time=0.75,
+                  rate_func=rate_functions.ease_in_out_sine)
+        self.add_sound(self.chime)
+        self.wait(0.6)
+        return sheets
+
+    def cover_out(self, sheets):
+        """Kéo màn đi để lộ trang mới, nghỉ một nhịp rồi mới giảng."""
+        self.add_sound(self.whoosh)
+        self.play(LaggedStart(*[s.animate.shift(LEFT * 17) for s in reversed(sheets)], lag_ratio=0.18),
+                  run_time=0.75, rate_func=rate_functions.ease_in_out_sine)
+        self.remove(*sheets)
+        self.wait(0.35)
+
+    def stick(self, kind, sc):
+        """Ghim giấy nhắc. Trả về (tờ giấy, số giây đã dùng)."""
+        note = pin_note(kind, sc.get("pin_text", ""), lambda t, size, color: Tex(
+            safe(t), tex_template=TPL, font_size=size, color=color), PIN_AT, PIN_W)
+        self.add_sound(self.pop)
+        self.play(pin_in(note), run_time=0.55)
+        return note, 0.55
+
+    # ---------------------------------------------------------- cú thầy giáo
+    def actor(self, sc):
+        anims = [FadeOut(self.talk, scale=0.6, shift=UP * 0.3)] if len(self.talk) else []
+        self.talk = bubble(sc.get("bubble", ""))
+        if sc["sticker"] != self.pose:
+            self.pose = sc["sticker"]
+            if self.owl:
+                self.owl.clear_updaters()
+                anims.append(FadeOut(self.owl, scale=0.6))
+            self.owl = ImageMobject(str(STICKERS / f"{self.pose}.png")).scale_to_fit_height(1.95).move_to(OWL_AT)
+            anims.append(FadeIn(self.owl, scale=0.3, rate_func=rate_functions.ease_out_back))
+        if len(self.talk):
+            anims.append(FadeIn(self.talk, scale=0.3, rate_func=rate_functions.ease_out_back))
+        used = 0.0
+        if anims:
+            self.add_sound(self.pop)
+            self.play(*anims, run_time=0.45)
+            used += 0.45
+        if not self.owl.updaters:
+            self.bob(self.owl)
+        if self.pose in ("tuyet_voi", "tam_biet"):
+            self.add_sound(self.ding)
+            self.play(*confetti(OWL_AT + UP * 0.3 + RIGHT * 0.4), run_time=0.9)
+            used += 0.9
+        return used
+
+    def bob(self, owl):
+        """Cú nhún nhảy nhẹ cho sinh động."""
+        t = [0.0]
+
+        def move(m, dt):
+            t[0] += dt
+            m.move_to(OWL_AT + UP * 0.07 * np.sin(5 * t[0]))
+
+        owl.add_updater(move)
+
+    # ---------------------------------------------------------- hình vẽ
+    def build_figure(self):
+        fig = SCRIPT["figure"]
+        self.objs = {o["id"]: o for o in fig["objects"]}
+        self.labelled = set()
+        if not fig["points"]:
+            return
+        raw = {p["name"]: np.array([p["x"], p["y"], 0.0]) for p in fig["points"]}
+        arr = np.array(list(raw.values()))
+        lo, hi = arr.min(axis=0), arr.max(axis=0)
+        size = np.maximum(hi - lo, 1e-6)
+        k = min(5.2 / size[0], 3.75 / size[1])
+        center = np.array([-3.6, 0.6, 0])
+        self.pts = {n: (p - (lo + hi) / 2) * k + center for n, p in raw.items()}
+        self.centroid = sum(self.pts.values()) / len(self.pts)
+
+    def shape(self, o, color, width):
+        p = [self.pts[n] for n in o["points"]]
+        if o["type"] == "point":
+            return Circle(0.2, color=color, stroke_width=width).move_to(p[0])
+        if o["type"] == "segment":
+            if o.get("dashed"):
+                return DashedLine(p[0], p[1], color=color, stroke_width=width, dash_length=0.14)
+            return Line(p[0], p[1], color=color, stroke_width=width)
+        if o["type"] == "polygon":
+            return Polygon(*p, color=color, stroke_width=0, fill_color=TEAL, fill_opacity=0.16)
+        if o["type"] == "right_angle":
+            u, v = (p[0] - p[1]), (p[2] - p[1])
+            u, v = 0.3 * u / np.linalg.norm(u), 0.3 * v / np.linalg.norm(v)
+            return VMobject(color=color, stroke_width=width).set_points_as_corners(
+                [p[1] + u, p[1] + u + v, p[1] + v])
+        d = (p[1] - p[0]) / np.linalg.norm(p[1] - p[0])
+        n = np.array([-d[1], d[0], 0])
+        mid, count = (p[0] + p[1]) / 2, o.get("count") or 1
+        return VGroup(*[
+            Line(mid + d * (j - (count - 1) / 2) * 0.11 - n * 0.14,
+                 mid + d * (j - (count - 1) / 2) * 0.11 + n * 0.14, color=color, stroke_width=width)
+            for j in range(count)])
+
+    def draw(self, oid, total):
+        """Vẽ một đối tượng: chấm điểm trước, rồi kẻ nét có đầu bút chạy theo. Trả về số giây đã dùng."""
+        o = self.objs[oid]
+        used, dots = 0.0, []
+        for n in o["points"]:
+            if n not in self.labelled:
+                self.labelled.add(n)
+                away = self.pts[n] - self.centroid
+                length = np.linalg.norm(away)
+                away = away / length if length > 0.3 else UP
+                dot = Dot(self.pts[n], radius=0.065, color=GOLD_K).set_z_index(2)
+                label = MathTex(n, font_size=38).move_to(self.pts[n] + away * 0.38).set_z_index(3)
+                dots += [FadeIn(dot, scale=3), FadeIn(label)]
+        if dots:
+            self.add_sound(self.pop)
+            self.play(*dots, run_time=0.35)
+            used += 0.35
+        if o["type"] == "point":
+            return used
+        color = GOLD_K if o["type"] in ("right_angle", "ticks") else WHITE
+        m = self.shape(o, color, 4)
+        rt = max(total - used, 0.3)
+        if o["type"] == "polygon":
+            m.set_z_index(-1)
+            self.play(FadeIn(m), run_time=rt)
+        elif o["type"] == "segment":
+            a, b = (self.pts[n] for n in o["points"])
+            pen = Dot(a, radius=0.1, color=CORAL).set_z_index(4)
+            self.play(Create(m), MoveAlongPath(pen, Line(a, b)), run_time=rt, rate_func=linear)
+            self.remove(pen)
+        else:
+            self.play(Create(m), run_time=rt)
+        return used + rt
+
+    def glow(self, oid):
+        o = self.objs[oid]
+        m = self.shape(o, CORAL, 8)
+        if o["type"] == "polygon":
+            return VGroup(m.set_fill(CORAL, 0.28), neon(m, CORAL, 0.7))
+        return neon(m, CORAL, 0.8)
