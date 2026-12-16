@@ -8,12 +8,18 @@ import Review from './Review'
 import { card, Chip, field, primary, RUNNING, secondary, Shell, STATUS, Stepper } from './ui'
 
 const STYLE_PRESETS = [
-  { label: 'Vui nhộn', text: '' },
-  { label: 'Kể chuyện', text: 'kể chuyện phiêu lưu hấp dẫn, gọi học sinh là các nhà thám hiểm' },
-  { label: 'Ôn thi nghiêm túc', text: 'nghiêm túc, rõ ràng, chậm rãi, ít đùa, nhắc lỗi hay mất điểm' },
-  { label: 'Nhẹ nhàng', text: 'cô giáo dịu dàng, kiên nhẫn, động viên học sinh, xưng cô gọi các con' },
-  { label: 'Giọng Bắc', text: 'giọng miền Bắc, thân thiện, hóm hỉnh' },
+  { key: '', label: 'Vui nhộn', text: '' },
+  { key: 'kechuyen', label: 'Kể chuyện', text: 'kể chuyện phiêu lưu hấp dẫn, gọi học sinh là các nhà thám hiểm' },
+  { key: 'onthi', label: 'Ôn thi nghiêm túc', text: 'nghiêm túc, rõ ràng, chậm rãi, ít đùa, nhắc lỗi hay mất điểm' },
+  { key: 'nhenhang', label: 'Nhẹ nhàng', text: 'dịu dàng, kiên nhẫn, động viên học sinh, gọi các con' },
+  { key: 'bac', label: 'Giọng Bắc', text: 'giọng miền Bắc, thân thiện, hóm hỉnh' },
 ]
+
+// tệp mẫu có sẵn cho từng giọng và phong cách (may-chu-video/tao_mau_giong.py); phong cách tự gõ thì nghe mẫu mặc định
+function playSample(voice: string, style: string) {
+  const key = STYLE_PRESETS.find((preset) => preset.text === style)?.key
+  void new Audio(`${import.meta.env.BASE_URL}giong/${voice}${key ? `-${key}` : ''}.mp3?v=2`).play()
+}
 
 const STEPS: Record<string, string> = { ve: 'đang vẽ tranh minh họa', giong: 'đang tạo giọng đọc', soat: 'đang soát giọng đọc', dung: 'đang dựng hình' }
 
@@ -409,7 +415,7 @@ export default function VideoTool() {
                         </option>
                       ))}
                     </select>
-                    <button type="button" className={`${secondary} shrink-0`} onClick={() => void new Audio(`${import.meta.env.BASE_URL}giong/${voice}.mp3`).play()}>
+                    <button type="button" className={`${secondary} shrink-0`} onClick={() => playSample(voice, style)}>
                       ▶ Nghe thử
                     </button>
                   </div>

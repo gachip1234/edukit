@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 import han_muc
 from tinh import check_math
+from server_voices import VOICES
 
 HERE = Path(__file__).parent
 DATA = Path(os.environ.get("DATA_DIR", HERE / "data")).resolve()
@@ -45,17 +46,6 @@ USAGE = DATA / "usage.json"  # lượt đã dùng trong ngày
 WORK = Path(os.environ.get("WORK_DIR", HERE / "tmp")).resolve()
 WORK.mkdir(parents=True, exist_ok=True)
 
-VOICES = [
-    {"id": "Puck", "label": "Thầy vui tính (nam, tươi)"},
-    {"id": "Fenrir", "label": "Thầy sôi nổi (nam, hào hứng)"},
-    {"id": "Charon", "label": "Thầy điềm đạm (nam, trầm)"},
-    {"id": "Orus", "label": "Thầy nghiêm túc (nam, chắc)"},
-    {"id": "Sulafat", "label": "Cô ấm áp (nữ)"},
-    {"id": "Kore", "label": "Cô rõ ràng (nữ)"},
-    {"id": "Aoede", "label": "Cô nhẹ nhàng (nữ)"},
-    {"id": "Leda", "label": "Chị trẻ trung (nữ)"},
-    {"id": "Zephyr", "label": "Cô tươi sáng (nữ)"},
-]
 
 MAX_PARTS = 8  # tối đa 7 bài tự luận + 1 phần trắc nghiệm trong một video ghép
 lock = threading.RLock()

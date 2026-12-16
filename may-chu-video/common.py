@@ -184,6 +184,31 @@ def check_measures(fig, pts):
     return errors
 
 
+FEMALE = {"Sulafat", "Kore", "Aoede", "Leda", "Zephyr"}  # giọng nữ: xưng cô
+
+
+def address(text, female):
+    """Đổi cách xưng của người giảng cho đúng giới giọng đọc. Giữ nguyên tên người trong đề ("thầy Minh", "cô Lan")."""
+    name = r"(?!\s+(?!Cú)[A-ZĐÂ])"
+    if female:
+        return re.sub(r"\b([Tt])hầy\b(?!\s*(?:/|cô\b))" + name,
+                      lambda m: "Cô" if m[1] == "T" else "cô", text)
+    return re.sub(r"(?<![Tt]hầy )(?<![Tt]hầy/)\b([Cc])ô\b(?!\s+(?:đọng|lập|đặc)\b)" + name,
+                  lambda m: "Thầy" if m[1] == "C" else "thầy", text)
+
+
+def match_voice(script, voice):
+    """Giáo viên có thể đổi giọng sau khi soạn: sửa lời giảng (trừ cảnh đọc đề) cho khớp."""
+    for scene in script["scenes"]:
+        if scene["read"] < 0:
+            for key in ("say", "subtitle", "bubble", "pin_text"):
+                if scene.get(key):
+                    scene[key] = address(scene[key], voice in FEMALE)
+            scene["board"] = [address(line, voice in FEMALE) for line in scene.get("board") or []]
+            for cue in scene.get("cues") or []:
+                cue["say"] = address(cue["say"], voice in FEMALE)
+
+
 def plain_math(text):
     """Đưa cách viết LaTeX của góc và số đo về dạng thường: "góc ABC = 70°"."""
     text = re.sub(r"\\(?:widehat|hat)\s*\{?\s*([A-Z]{1,3})\s*\}?", r"góc \1", text.replace("$", ""))

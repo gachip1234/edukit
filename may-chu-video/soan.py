@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from tinh import check_math
-from common import complete_measures, check_figure, complete_ticks, prune_facts, read_options
+from common import FEMALE, complete_measures, check_figure, complete_ticks, prune_facts, read_options
 from goi_google import generate, make_client
 
 MODEL = os.environ.get("LLM_MODEL", "gemini-3.1-pro-preview")
@@ -270,6 +270,10 @@ def main():
                    f"ưu tiên hơn mô tả giọng ở trên, không được đổi nội dung toán): «{style}»\n")
     if re.search(r"trắc nghiệm|^\s*(?:Câu|Bài)\s*1\s*[.:)][^\n]*\n\s*A[.)]", problem, re.I | re.M) or len(re.findall(r"^\s*A[.)]\s", problem, re.M)) >= 2:
         prompt += MCQ_NOTE
+    female = read_options(out).get("voice") in FEMALE
+    me, other = ("cô", "thầy") if female else ("thầy", "cô")
+    prompt += (f"\nXƯNG HÔ (bắt buộc, ưu tiên hơn mọi mô tả ở trên): người giảng là {'CÔ giáo' if female else 'THẦY giáo'}, "
+               f"trong say, subtitle và bubble luôn xưng \"{me}\" (ví dụ \"{me} Cú\"), không bao giờ tự xưng \"{other}\".\n")
     seq = read_options(out).get("seq")
     if seq:
         prompt += sequence_note(seq)

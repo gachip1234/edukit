@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import complete_measures, check_figure
+from common import match_voice, read_options, complete_measures, check_figure
 
 
 def ts(t):
@@ -29,6 +29,7 @@ def main():
     quality = sys.argv[2] if len(sys.argv) > 2 else "qm"
     script = json.load(open(job / "script.json", encoding="utf-8"))
     complete_measures(script)  # bài soạn trước đây cũng được ghi số đo
+    match_voice(script, read_options(job).get("voice"))
     (job / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=1), encoding="utf-8")
     errors = check_figure(script)
     if errors:
