@@ -42,6 +42,16 @@ def spell(text):
                   lambda m: (", " if len(m.group()) > 3 else " ").join(LETTERS.get(c, c) for c in m.group().split()), text)
 
 
+def _weight(text):
+    return sum(1 + (1.2 if re.search(r"[,.!?;:…]$", t) else 0) for t in spell(text).split())
+
+
+def said_at(say, pos, dur):
+    """Giây (tính từ đầu đoạn giọng) mà máy đọc xong `say[:pos]`."""
+    total = _weight(say)
+    return dur * _weight(say[:pos]) / total if total else 0.0
+
+
 def cue_time(say, snippet, dur):
     """Ước giây (tính từ đầu đoạn giọng) mà lời đọc tới cụm `snippet`. Chia theo số tiếng, dấu câu tính thêm một nhịp nghỉ."""
     words = snippet.split()
@@ -49,11 +59,56 @@ def cue_time(say, snippet, dur):
     if not found:
         return None
 
-    def weight(text):
-        return sum(1 + (1.2 if re.search(r"[,.!?;:…]$", t) else 0) for t in spell(text).split())
+    return max(said_at(say, found.start(), dur) - 0.15, 0.0) if _weight(say) else None
 
-    total = weight(say)
-    return max(dur * weight(say[:found.start()]) / total - 0.15, 0.0) if total else None
+
+def letters(say):
+    """Tên điểm được đọc trong lời giảng: {tên: vị trí đọc xong lần đầu}."""
+    seen = {}
+    for m in re.finditer(r"\b[A-Z]{1,4}\b(?! ha\b)", say):
+        for i, c in enumerate(m.group()):
+            seen.setdefault(c, m.start() + i + 1)
+    return seen
+
+
+# ký hiệu chỉ vẽ khi đã đọc hết ý nói về nó ("... là trung điểm của A B và A C.")
+MARK_WORDS = {"ticks": r"bằng|trung điểm|cân|đều", "right_angle": r"vuông|đường cao",
+              "angle": r"góc|phân giác|độ|cân", "length": r"bằng|xăng|mét|dài"}
+
+
+def draw_time(obj, say, dur, cues=()):
+    """Giây bắt đầu vẽ một đối tượng: SAU khi lời đọc nhắc tới nó, không vẽ trước."""
+    seen = letters(say)
+    pos = max((seen[n] for n in obj["points"] if n in seen), default=None)
+    word = re.search(MARK_WORDS.get(obj["type"], r"(?!)"), say, re.I)
+    if word:
+        pos = max(pos or 0, word.end())
+        end = re.compile(r"[.!?;]|$").search(say, pos)
+        pos = end.start()
+    if pos is not None:
+        return said_at(say, pos, dur)
+    for cue in cues:  # lời không đọc tên điểm ("tam giác này"): theo cụm chữ AI đã chỉ ra
+        start = cue_time(say, cue["say"], dur)
+        if obj["id"] in cue["ids"] and start is not None:
+            return start + said_at(say, len(cue["say"]), dur)
+    return dur  # không thấy nhắc tới: vẽ khi đọc xong đoạn
+
+
+def show_plan(scenes, objs):
+    """Đối tượng nào hiện ở cảnh nào. Đang đọc đề mà AI cho hiện sớm (điểm F trước câu nói về F) thì
+    dời tới cảnh đọc đề đầu tiên đã đọc đủ tên các điểm của nó."""
+    reading = [i for i, s in enumerate(scenes) if s["read"] >= 0]
+    heard, total = {}, set()
+    for i in reading:
+        total |= set(letters(scenes[i]["say"]))
+        heard[i] = set(total)
+    plan = [[] for _ in scenes]
+    for i, scene in enumerate(scenes):
+        for oid in scene["show"]:
+            need = set(objs[oid]["points"])
+            later = [j for j in reading if j >= i and need <= heard[j]]
+            plan[later[0] if i in heard and later else i].append(oid)
+    return plan
 
 
 def complete_ticks(script):

@@ -13,7 +13,7 @@ from manim import *
 sys.path.insert(0, str(Path(__file__).parent))
 from hieu_ung import (PINS, border, chime, curtain, drop_out, flicker, neon, ornament, pin_in, pin_note,  # noqa: E402
                       slide_out, upper, whoosh)
-from common import cue_time  # noqa: E402
+from common import draw_time, show_plan, cue_time  # noqa: E402
 from minh_hoa import Visuals  # noqa: E402
 
 JOB = os.environ["JOB"]
@@ -146,6 +146,7 @@ class Video(Scene):
 
         header, part, frame, frame_key = None, None, None, None
         board, cursor, shown, read, timeline, started = VGroup(), 0.0, set(), [], [], False
+        plan = show_plan(SCRIPT["scenes"], getattr(self, "objs", {}))
         for i, (sc, au) in enumerate(zip(SCRIPT["scenes"], AUDIO)):
             opening = i == 0 and sc["read"] < 0
             new_part = i > 0 and sc["part"] != part
@@ -284,12 +285,15 @@ class Video(Scene):
                 marks, dimmed, mark_key = frames, others, want_marks
 
             # ---- vẽ hình theo đúng trình tự
-            new = [o for o in sc["show"] if o not in shown]
-            if new:
-                each = max(0.5, min(1.1, (au["dur"] - used) / len(new)))
-                for oid in new:
-                    shown.add(oid)
-                    used += self.draw(oid, each)
+            # chờ giọng đọc nhắc tới rồi mới vẽ
+            new = sorted(((draw_time(self.objs[o], sc["say"], au["dur"], sc.get("cues") or []), k, o)
+                          for k, o in enumerate(plan[i]) if o not in shown))
+            for at, _, oid in new:
+                wait = start + at - self.renderer.time
+                if wait > 0.04:
+                    self.wait(wait)
+                shown.add(oid)
+                self.draw(oid, 1.0 if self.objs[oid]["type"] == "polygon" else 0.6)
 
             # hình lóe neon đúng lúc giọng đọc nhắc tới (ước theo vị trí cụm chữ trong lời đọc)
             glows = VGroup()
@@ -330,7 +334,7 @@ class Video(Scene):
                 note, took = self.stick(pin, sc)
                 used += took
 
-            self.wait(max(au["dur"] + PAD - used, 0.1))
+            self.wait(max(au["dur"] + PAD - (self.renderer.time - start), 0.1))
             if len(glows):
                 self.remove(*glows)
             timeline.append([start, start + au["dur"], sc["subtitle"]])

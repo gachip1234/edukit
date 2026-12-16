@@ -39,6 +39,7 @@ Quy trình: Gemini `gemini-3.1-pro-preview` (Vertex) soạn lời giải → ki�
 - Hình học: `common.complete_ticks` tự thêm dấu bằng nhau cho đoạn còn thiếu (từ checks length_ratio=1/trung điểm). Neon lóe theo lời: scene `cues` [{say: cụm chép nguyên văn từ say, ids}], thời điểm ước bằng `common.cue_time` (chia theo số tiếng), `dung.py` `flash()` dùng updater theo `renderer.time` + tiếng ding. Test: `test_hinh.py`.
 - Số đo trên hình: đối tượng `length`/`angle` có `label`; `common.check_measures` kiểm đúng tỉ lệ tọa độ. Nét đậm nhạt: `dung.stroke()`; ý chính (pin phat_hien/ghi_nho/dap_so) thì neon giữ sáng.
 - Cloud Run chặn phản hồi nguyên khối >32 MB: `/jobs/{id}/video` phải gửi theo từng phần (Range, tối đa 8 MB).
+- Hình chỉ vẽ SAU khi lời đọc nhắc tới (`draw_time`, `show_plan` trong common.py): tìm tên điểm trong `say`, ký hiệu chờ hết câu. Thử bằng `test_ve_sau_loi.py`.
 - Giọng nữ xưng "cô", nam xưng "thầy" (`FEMALE`, `match_voice` trong common.py). Đổi giọng hay STYLE_PRESETS thì chạy `may-chu-video/tao_mau_giong.py` để tạo lại tệp "Nghe thử" trong public/giong.
 - Ký hiệu trên hình nét mảnh (`MARK`), mỗi nhóm bằng nhau một màu (`GROUP_COLORS`); cung của góc lớn tự vẽ ra ngoài góc nhỏ cùng đỉnh (`radius`). Dấu ° đi qua `safe()` (phông không có, để nguyên là mất).
 - Đọc hình: `doc_de.py` PROMPT bắt ghi mọi dữ kiện hình vào đoạn "Theo hình vẽ", số nội suy ghi "khoảng"/"(đọc từ hình)".
