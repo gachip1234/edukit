@@ -23,6 +23,8 @@ AUDIO = json.load(open(f"{JOB}/audio.json"))
 config.background_color = "#0d1726"
 GOLD_K, CORAL, TEAL, SKY, MUTED, PAPER = "#FFC857", "#FF7F6B", "#4ECDC4", "#6FA8FF", "#8A97AD", "#13233a"
 PAD = 0.45
+MARK = 2.5  # nét mảnh cho ký hiệu: vạch bằng nhau, cung góc, góc vuông
+GROUP_COLORS = ("#FFD166", "#FF8FB1", "#6EE7B7")
 TPL = TexTemplate()
 TPL.add_to_preamble(r"\usepackage[T5]{fontenc}\usepackage[utf8]{inputenc}\usepackage{amsmath,amssymb}")
 
@@ -46,6 +48,7 @@ def safe(s):
     if any(b in s for b in BANNED):
         raise ValueError(f"Lệnh LaTeX bị cấm trong: {s}")
     # % và # chưa thoát sẽ làm LaTeX nuốt mất phần sau hoặc báo lỗi
+    s = s.replace("°", r"\ensuremath{^\circ}")  # phông chữ không có dấu độ: để nguyên là mất
     return re.sub(r"(?<!\\)([%#])", r"\\\1", s)
 
 
@@ -296,7 +299,8 @@ class Video(Scene):
                     continue
                 t = cue_time(sc["say"], cue["say"], au["dur"])
                 t = au["dur"] * (k + 1) / (len(sc["cues"]) + 2) if t is None else t  # lời đã sửa: chia đều
-                glows.add(self.flash(lit, max(start + t, self.renderer.time + 0.05)))
+                key = pin in ("phat_hien", "ghi_nho", "dap_so") or sc["sticker"] == "tuyet_voi"
+                glows.add(self.flash(lit, max(start + t, self.renderer.time + 0.05), hold=key))
             if not sc.get("cues") and sc["highlight"]:  # kịch bản cũ chưa có cues: sáng cả đoạn như trước
                 old = VGroup(*[self.glow(o) for o in sc["highlight"] if o in shown])
                 if len(old):
@@ -430,7 +434,16 @@ class Video(Scene):
                 return DashedLine(p[0], p[1], color=color, stroke_width=width, dash_length=0.14)
             return Line(p[0], p[1], color=color, stroke_width=width)
         if o["type"] == "polygon":
-            return Polygon(*p, color=color, stroke_width=0, fill_color=TEAL, fill_opacity=0.16)
+            return Polygon(*p, stroke_color="#9FC9FF", stroke_width=3, stroke_opacity=0.7, fill_color=TEAL, fill_opacity=0.16)
+        if o["type"] == "length":
+            return Line(p[0], p[1], color=color, stroke_width=width)
+        if o["type"] == "angle":  # 1, 2, 3 cung: các góc cùng số cung là bằng nhau
+            v, a, b = p[1], p[0] - p[1], p[2] - p[1]
+            first = np.arctan2(a[1], a[0])
+            radius, count = self.radius(o), self.arc_count(o)
+            sweep = (np.arctan2(b[1], b[0]) - first + np.pi) % (2 * np.pi) - np.pi
+            return VGroup(*[Arc(radius=radius + 0.09 * k, start_angle=first, angle=sweep, color=color,
+                                stroke_width=width).shift(v) for k in range(count)])
         if o["type"] == "right_angle":
             u, v = (p[0] - p[1]), (p[2] - p[1])
             u, v = 0.3 * u / np.linalg.norm(u), 0.3 * v / np.linalg.norm(v)
@@ -443,6 +456,35 @@ class Video(Scene):
             Line(mid + d * (j - (count - 1) / 2) * 0.11 - n * 0.14,
                  mid + d * (j - (count - 1) / 2) * 0.11 + n * 0.14, color=color, stroke_width=width)
             for j in range(count)])
+
+    def rays(self, o):
+        """Hai tia của một góc (vectơ đơn vị) và độ mở của góc."""
+        p = [self.pts[n] for n in o["points"]]
+        a, b = ((q - p[1]) / np.linalg.norm(q - p[1]) for q in (p[0], p[2]))
+        return a, b, np.arccos(np.clip(np.dot(a, b), -1, 1))
+
+    def same_vertex(self, o):
+        return [(x, self.rays(x)) for x in self.objs.values()
+                if x["type"] == "angle" and x["points"][1] == o["points"][1]]
+
+    def arc_count(self, o):
+        """Số cung. Ghi số đo cho một góc đã đánh dấu bằng góc khác thì dùng lại đúng số cung (và màu) đó."""
+        if o.get("count"):
+            return o["count"]
+        a, b, wide = self.rays(o)
+        for x, (c, d, other) in self.same_vertex(o):
+            if x.get("count") and abs(other - wide) < 0.02 and np.dot(a + b, c + d) > 0 and \
+                    np.linalg.norm((a + b) - (c + d)) < 0.05:
+                return x["count"]
+        return 1
+
+    def radius(self, o):
+        """Góc lớn chứa góc nhỏ cùng đỉnh (góc A và hai nửa do tia phân giác) thì vẽ cung ra ngoài, không đè nhau."""
+        a, b, wide = self.rays(o)
+        angle = lambda u, v: np.arccos(np.clip(np.dot(u, v), -1, 1))
+        inside = [x for x, (c, d, other) in self.same_vertex(o) if other < wide - 0.05
+                  and all(angle(a, r) + angle(r, b) < wide + 0.02 for r in (c, d))]
+        return max([self.radius(x) + 0.09 * (self.arc_count(x) - 1) + 0.17 for x in inside], default=0.4)
 
     def draw(self, oid, total):
         """Vẽ một đối tượng: chấm điểm trước, rồi kẻ nét có đầu bút chạy theo. Trả về số giây đã dùng."""
@@ -463,32 +505,97 @@ class Video(Scene):
             used += 0.35
         if o["type"] == "point":
             return used
-        color = GOLD_K if o["type"] in ("right_angle", "ticks") else WHITE
-        m = self.shape(o, color, 4)
         rt = max(total - used, 0.3)
+        if o["type"] in ("length", "angle"):
+            return used + self.measure(o, rt)
+        color, width = self.stroke(o)
+        m = self.shape(o, color, width)
         if o["type"] == "polygon":
             m.set_z_index(-1)
-            self.play(FadeIn(m), run_time=rt)
+            self.play(Create(m), run_time=rt)
         elif o["type"] == "segment":
             a, b = (self.pts[n] for n in o["points"])
-            pen = Dot(a, radius=0.1, color=CORAL).set_z_index(4)
-            self.play(Create(m), MoveAlongPath(pen, Line(a, b)), run_time=rt, rate_func=linear)
+            # đầu bút phát sáng chạy theo nét, vẽ xong cả nét lóe nhẹ một cái
+            pen = VGroup(Dot(a, radius=0.2, color=CORAL, fill_opacity=0.3), Dot(a, radius=0.09, color=WHITE)).set_z_index(4)
+            self.play(Create(m), MoveAlongPath(pen, Line(a, b)), run_time=rt, rate_func=smooth)
             self.remove(pen)
+            spark = neon(m.copy(), GOLD_K, 0.6)
+            self.play(FadeIn(spark, rate_func=there_and_back), run_time=0.3)
+            self.remove(spark)
+            used += 0.3
         else:
             self.play(Create(m), run_time=rt)
         return used + rt
 
-    def flash(self, oids, at):
+    def stroke(self, o):
+        """Nét đậm nhạt theo vai trò: cạnh của hình đậm, đoạn kẻ trong hình vừa, đường phụ (đứt) mảnh và mờ."""
+        if o["type"] == "right_angle":
+            return "#7CD4FF", MARK
+        if o["type"] in ("ticks", "angle"):  # mỗi nhóm bằng nhau một màu
+            count = self.arc_count(o) if o["type"] == "angle" else o.get("count") or 1
+            return GROUP_COLORS[(count - 1) % len(GROUP_COLORS)], MARK
+        if o.get("dashed"):
+            return "#8FA3C4", 3
+        sides = set()
+        for other in self.objs.values():
+            if other["type"] == "polygon":
+                p = other["points"]
+                sides |= {frozenset((p[k], p[(k + 1) % len(p)])) for k in range(len(p))}
+        if not sides or frozenset(o["points"][:2]) in sides:
+            return WHITE, 6.5
+        return "#9FD8FF", 4
+
+    def measure(self, o, rt):
+        """Ghi số đo độ dài hoặc góc ngay trên hình. Trả về số giây đã dùng."""
+        p = [self.pts[n] for n in o["points"]]
+        text = (o.get("label") or "").replace("độ", "°").replace("$", "").replace("^\\circ", "°").strip()
+        color = "#7CF5D0" if o["type"] == "length" else "#FFB86B"
+        if o["type"] == "angle":
+            color = self.stroke(o)[0]
+        label = Tex(safe(text), tex_template=TPL, font_size=32, color=color) if text else None
+        extra, parts = [], []
+        if o["type"] == "length":
+            d = p[1] - p[0]
+            n = np.array([-d[1], d[0], 0]) / np.linalg.norm(d)
+            mid = (p[0] + p[1]) / 2
+            if any(np.linalg.norm(q - mid) < 0.35 for q in self.pts.values()):
+                mid = p[0] + d * 0.34  # giữa đoạn đã có điểm (tên điểm): ghi số đo lệch sang một bên
+            if np.dot(n, mid - self.centroid) < -0.05 or (abs(np.dot(n, mid - self.centroid)) <= 0.05 and n[1] < 0):
+                n = -n
+            label.move_to(mid + n * (0.2 + 0.5 * (abs(n[0]) * label.width + abs(n[1]) * label.height)))
+        else:
+            arcs = self.shape(o, color, MARK)
+            arc = arcs[0]
+            v, a, b = p[1], p[0] - p[1], p[2] - p[1]
+            mid = a / np.linalg.norm(a) + b / np.linalg.norm(b)
+            mid = mid / np.linalg.norm(mid) if np.linalg.norm(mid) > 1e-6 else UP
+            wedge = VMobject(stroke_width=0, fill_color=color, fill_opacity=0.22).set_points_as_corners(
+                [v, *[arc.point_from_proportion(k / 12) for k in range(13)], v])
+            if label:
+                label.move_to(v + mid * (self.radius(o) + 0.2 + 0.09 * len(arcs) + 0.5 * max(label.width, label.height)))
+            extra = [Create(arcs), FadeIn(wedge.set_z_index(0))]
+        if label:
+            back = BackgroundRectangle(label, color="#0D1726", fill_opacity=0.85, buff=0.07)
+            parts = [FadeIn(VGroup(back, label).set_z_index(3), scale=1.5)]
+        self.add_sound(self.pop)
+        time = max(min(rt, 0.9), 0.5)
+        self.play(*extra, *parts, run_time=time)
+        return time
+
+    def flash(self, oids, at, hold=False):
         """Nhóm hình phát sáng neon, tự bật đúng giây `at` rồi tắt dần, kèm tiếng 'ting' nhẹ."""
         group = VGroup(*[self.glow(o) for o in oids])
         layers = [(m, m.get_stroke_opacity(), m.get_fill_opacity()) for m in group.family_members_with_points()]
 
         def pulse(t):
-            if t < 0 or t > 2.2:
+            if t < 0 or (t > 2.2 and not hold):
                 return 0.0
             if t < 0.5:  # chớp như đèn neon bật
                 return 1.0 if int(t * 12) % 2 == 0 else 0.2
-            return 1.0 if t < 1.7 else 1 - (t - 1.7) / 0.5
+            if t < 1.7:
+                return 1.0
+            # ý chính (phát hiện, ghi nhớ, đáp số): giữ sáng, thở nhẹ tới hết cảnh
+            return 0.75 + 0.25 * float(np.cos((t - 1.7) * 4)) if hold else 1 - (t - 1.7) / 0.5
 
         def update(_):
             level = pulse(self.renderer.time - at)

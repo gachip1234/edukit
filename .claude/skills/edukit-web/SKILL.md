@@ -37,6 +37,9 @@ Quy trình: Gemini `gemini-3.1-pro-preview` (Vertex) soạn lời giải → ki�
 - Mỗi bài một job (một lượt video). Khi gửi nhiều bài, giao diện gửi `seq {group,i,n,label,prev,next}`; `soan.py` `sequence_note()` dặn AI nối mạch (chỉ bài đầu chào, chỉ bài cuối tạm biệt, bài giữa "sang bài tiếp"). Phần trắc nghiệm dùng `MCQ_NOTE` (mỗi câu 1-2 cảnh, tới 40 cảnh).
 - Ghép: `POST /merge {jobs:[id...]}` → job `merged=True`, bước hàng đợi `ghep` chạy `ghep.py` (ffmpeg nối `-c copy`, nếu lỗi thì mã hóa lại; có chương và phụ đề dời mốc). Không tốn lượt. Giao diện: ô chọn ở "Video của tôi" + nút "Ghép cả đề".
 - Hình học: `common.complete_ticks` tự thêm dấu bằng nhau cho đoạn còn thiếu (từ checks length_ratio=1/trung điểm). Neon lóe theo lời: scene `cues` [{say: cụm chép nguyên văn từ say, ids}], thời điểm ước bằng `common.cue_time` (chia theo số tiếng), `dung.py` `flash()` dùng updater theo `renderer.time` + tiếng ding. Test: `test_hinh.py`.
+- Số đo trên hình: đối tượng `length`/`angle` có `label`; `common.check_measures` kiểm đúng tỉ lệ tọa độ. Nét đậm nhạt: `dung.stroke()`; ý chính (pin phat_hien/ghi_nho/dap_so) thì neon giữ sáng.
+- Cloud Run chặn phản hồi nguyên khối >32 MB: `/jobs/{id}/video` phải gửi theo từng phần (Range, tối đa 8 MB).
+- Ký hiệu trên hình nét mảnh (`MARK`), mỗi nhóm bằng nhau một màu (`GROUP_COLORS`); cung của góc lớn tự vẽ ra ngoài góc nhỏ cùng đỉnh (`radius`). Dấu ° đi qua `safe()` (phông không có, để nguyên là mất).
 - Đọc hình: `doc_de.py` PROMPT bắt ghi mọi dữ kiện hình vào đoạn "Theo hình vẽ", số nội suy ghi "khoảng"/"(đọc từ hình)".
 
 ## 4. Quy tắc an toàn (bắt buộc)

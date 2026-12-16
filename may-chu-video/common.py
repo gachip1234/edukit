@@ -145,6 +145,45 @@ def check_visuals(script):
     return errors
 
 
+UNITS = {"mm": 0.1, "cm": 1.0, "dm": 10.0, "m": 100.0, "km": 100000.0}
+
+
+def check_measures(fig, pts):
+    """Số đo ghi trên hình phải khớp tỉ lệ tọa độ (đề 6 cm và 8 cm thì hai cạnh vẽ đúng tỉ lệ; góc ghi 60° thì đúng 60°)."""
+    errors, scales = [], []
+    for o in fig["objects"]:
+        label, p = (o.get("label") or "").strip(), o["points"]
+        if o["type"] not in ("length", "angle"):
+            continue
+        if not label:
+            if o["type"] == "angle":  # góc bằng nhau: chỉ cần cung, không cần số đo
+                continue
+            errors.append(f"đối tượng {o['id']} thiếu label số đo")
+            continue
+        if any(n not in pts for n in p):
+            continue
+        if o["type"] == "length":
+            found = re.fullmatch(r"\$?\s*(\d+(?:[.,]\d+)?)\s*\$?\s*(mm|cm|dm|m|km)?", label)
+            size = math.dist(pts[p[0]], pts[p[1]]) if len(p) >= 2 else 0
+            if found and size:
+                value = float(found[1].replace(",", ".")) * UNITS.get(found[2] or "cm", 1.0)
+                scales.append((o["id"], value / size))
+        else:
+            found = re.fullmatch(r"\$?\s*(\d+(?:[.,]\d+)?)\s*(?:°|\^\\circ|độ)\s*\$?", label)
+            if found and len(p) >= 3:
+                (ax, ay), (bx, by), (cx, cy) = (pts[n] for n in p[:3])
+                real = abs(math.degrees(math.atan2((ax - bx) * (cy - by) - (ay - by) * (cx - bx),
+                                                   (ax - bx) * (cx - bx) + (ay - by) * (cy - by))))
+                if abs(real - float(found[1].replace(",", "."))) > 3:
+                    errors.append(f"góc {o['id']} ghi {label} nhưng hình vẽ {real:.0f}°: sửa tọa độ cho đúng tỉ lệ")
+    if len(scales) > 1:
+        base = scales[0][1]
+        wrong = [i for i, k in scales if abs(k / base - 1) > 0.04]
+        if wrong:
+            errors.append(f"số đo độ dài không đúng tỉ lệ tọa độ ({scales[0][0]} so với {', '.join(wrong)}): sửa tọa độ")
+    return errors
+
+
 def check_figure(script):
     """Kiểm tra bằng số: hình AI dựng có đúng các tính chất nó khai báo không."""
     errors = []
@@ -153,7 +192,7 @@ def check_figure(script):
     ids = {o["id"] for o in fig["objects"]}
 
     for o in fig["objects"]:
-        need = {"point": 1, "segment": 2, "polygon": 3, "right_angle": 3, "ticks": 2}[o["type"]]
+        need = {"point": 1, "segment": 2, "polygon": 3, "right_angle": 3, "ticks": 2, "length": 2, "angle": 3}[o["type"]]
         bad = [n for n in o["points"] if n not in pts]
         if bad or len(o["points"]) < need:
             errors.append(f"đối tượng {o['id']} thiếu điểm {bad}")
@@ -181,6 +220,8 @@ def check_figure(script):
 
     def cos(u, v):
         return (u[0] * v[0] + u[1] * v[1]) / (norm(u) * norm(v))
+
+    errors += check_measures(fig, pts)
 
     for c in fig["checks"]:
         t, p = c["type"], c["points"]

@@ -23,10 +23,11 @@ class Point(BaseModel):
 
 class Obj(BaseModel):
     id: str
-    type: Literal["point", "segment", "polygon", "right_angle", "ticks"]
+    type: Literal["point", "segment", "polygon", "right_angle", "ticks", "length", "angle"]
     points: list[str]
     count: Optional[int] = None
     dashed: Optional[bool] = None
+    label: Optional[str] = None  # số đo ghi trên hình (length, angle)
 
 
 class Check(BaseModel):
@@ -156,6 +157,13 @@ Các cảnh không giải câu nào thì question="".
   point (1 điểm, chỉ chấm điểm và tên, dùng khi điểm xuất hiện trước khi nối),
   ticks (2 điểm, đánh dấu MỘT đoạn, count là số vạch). Các đoạn bằng nhau thì MỖI đoạn một đối tượng ticks riêng, cùng count
   (AB = CD thì có hai ticks, một trên AB một trên CD; nhóm bằng nhau khác dùng count khác). Đường kẻ thêm thì dashed=true.
+  length (2 điểm, label là số đo độ dài như "6 cm") và angle (3 điểm, ĐỈNH ở giữa, label như "60°"): số đo ghi ngay
+  trên hình. BẮT BUỘC có cho MỌI số đo đề đã cho (show đúng ở cảnh đọc câu đó, sau cạnh hoặc góc tương ứng). Kết quả
+  tính ra trên hình (ví dụ BC = 10 cm) thì thêm đối tượng và show ở đúng cảnh ra kết quả, cues trỏ vào nó.
+  Các góc bằng nhau (phân giác, góc so le trong, tam giác cân, đồng dạng): mỗi góc một đối tượng angle, cùng count
+  (count = số cung: cặp thứ nhất 1, cặp thứ hai 2), label để trống nếu không biết số đo.
+  Góc 90 độ dùng right_angle, không dùng angle. Đường phụ và đường cần dựng thêm: dashed=true.
+  Tọa độ PHẢI đúng tỉ lệ các số đo này (cạnh 6 và 8 thì dài gấp đúng 6 : 8, góc 60 độ thì đúng 60 độ).
 - figure.checks: khai báo MỌI tính chất hình phải thỏa (vuông góc, trung điểm, song song, thẳng hàng,
   length_ratio với points=[A,B,C,D] và value = AB/CD).
   THỨ TỰ điểm: right_angle=[cạnh, ĐỈNH, cạnh]; midpoint=[TRUNG ĐIỂM, đầu mút, đầu mút] (trung điểm đứng đầu);

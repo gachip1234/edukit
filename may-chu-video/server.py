@@ -22,7 +22,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from pydantic import BaseModel, Field
@@ -158,7 +158,24 @@ def run_step(job_id, stage):
         import ghep
 
         meta = read_json(job / "job.json")
-        ghep.merge(job, [(name, JOBS / src) for src, name in meta["sources"]])
+        # ghép trên ổ cục bộ rồi mới chép về: ổ mây gắn ngoài không đọc lại được tệp đang ghi dở
+        with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+            parts = []
+            for n, (src, name) in enumerate(meta["sources"]):
+                local = Path(tmp) / f"bai{n}"
+                local.mkdir()
+                for item in ("video.mp4", "video.srt"):
+                    if (JOBS / src / item).exists():
+                        shutil.copy(JOBS / src / item, local / item)
+                parts.append((name, local))
+            out = Path(tmp) / "ghep"
+            try:
+                ghep.merge(out, parts)
+            except subprocess.CalledProcessError as e:
+                print("Lỗi ghép:", e, e.stderr, flush=True)
+                raise RuntimeError("Ghép không thành công. Hãy thử lại, nếu vẫn lỗi thì báo quản trị viên.")
+            for item in ("video.mp4", "video.srt"):
+                shutil.copy(out / item, job / item)
         record(stage, time.time() - started)
         return
     env = {**os.environ, "PYTHONUTF8": "1"}
@@ -418,11 +435,38 @@ def approve(job_id: str, body: Approve, user=Depends(current_user)):
     return view(job_id, read_json(JOBS / job_id / "job.json"))
 
 
+# Cloud Run chặn phản hồi gửi nguyên khối lớn hơn 32 MB (video ghép vượt mức này): gửi theo từng phần
+PART = 8 * 1024 * 1024
+
+
+def read_part(path, start, length):
+    with open(path, "rb") as f:
+        f.seek(start)
+        while length > 0 and (data := f.read(min(length, 1024 * 1024))):
+            length -= len(data)
+            yield data
+
+
 @app.get("/jobs/{job_id}/video")
-def download(job_id: str, expires: int, sig: str):
+def download(job_id: str, expires: int, sig: str, request: Request):
     if not re.fullmatch(r"[0-9a-f]{16}", job_id) or expires < time.time() or not hmac.compare_digest(sig, sign(job_id, expires)):
         raise HTTPException(403, "Liên kết tải đã hết hạn, hãy tải lại trang.")
-    return FileResponse(JOBS / job_id / "video.mp4", media_type="video/mp4", filename=f"video-toan-{job_id}.mp4")
+    path = JOBS / job_id / "video.mp4"
+    if not path.exists():
+        raise HTTPException(404, "Video không còn trên máy chủ.")
+    size = path.stat().st_size
+    headers = {"Accept-Ranges": "bytes", "Content-Disposition": f'attachment; filename="video-toan-{job_id}.mp4"'}
+    wanted = re.fullmatch(r"bytes=(\d*)-(\d*)", request.headers.get("range", ""))
+    if wanted and (wanted[1] or wanted[2]):  # trình phát xin một đoạn (xem, tua)
+        start = int(wanted[1]) if wanted[1] else max(size - int(wanted[2]), 0)
+        end = int(wanted[2]) if wanted[1] and wanted[2] else size - 1
+        if start >= size or end < start:
+            raise HTTPException(416, headers={"Content-Range": f"bytes */{size}"})
+        end = min(end, size - 1, start + PART - 1)
+        headers |= {"Content-Range": f"bytes {start}-{end}/{size}", "Content-Length": str(end - start + 1)}
+        return StreamingResponse(read_part(path, start, end - start + 1), 206, headers, "video/mp4")
+    # tải cả tệp: không ghi Content-Length để máy chủ gửi kiểu từng khúc (chunked)
+    return StreamingResponse(read_part(path, 0, size), 200, headers, "video/mp4")
 
 
 @app.get("/admin/jobs")
