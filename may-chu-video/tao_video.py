@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import check_figure
+from common import complete_measures, check_figure
 
 
 def ts(t):
@@ -27,7 +27,10 @@ def plain(text):
 def main():
     job = Path(sys.argv[1]).resolve()
     quality = sys.argv[2] if len(sys.argv) > 2 else "qm"
-    errors = check_figure(json.load(open(job / "script.json", encoding="utf-8")))
+    script = json.load(open(job / "script.json", encoding="utf-8"))
+    complete_measures(script)  # bài soạn trước đây cũng được ghi số đo
+    (job / "script.json").write_text(json.dumps(script, ensure_ascii=False, indent=1), encoding="utf-8")
+    errors = check_figure(script)
     if errors:
         raise SystemExit("script.json còn lỗi:\n" + "\n".join(errors))
     here = Path(__file__).parent

@@ -184,6 +184,105 @@ def check_measures(fig, pts):
     return errors
 
 
+def plain_math(text):
+    """Đưa cách viết LaTeX của góc và số đo về dạng thường: "góc ABC = 70°"."""
+    text = re.sub(r"\\(?:widehat|hat)\s*\{?\s*([A-Z]{1,3})\s*\}?", r"góc \1", text.replace("$", ""))
+    text = re.sub(r"\\angle\s*|∠\s*", "góc ", text)
+    text = re.sub(r"\^\s*\{?\s*\\circ\s*\}?|\s*độ\b", "°", text)
+    return re.sub(r"\\[,;:!]|\\text\s*\{([^}]*)\}", r" \1", text)
+
+
+def stated_measures(text):
+    """Các số đo nói rõ trong một câu: [("angle", "A" hoặc "ABC", "40°")], [("length", "AB", "6 cm")]."""
+    text = plain_math(text)
+    link = r"\s*(?:=|bằng|là|có số đo(?: bằng)?|dài)\s*"
+    found = [("angle", m[1], f"{m[2]}°") for m in
+             re.finditer(r"[Gg]óc\s+([A-Z]{3}|[A-Z])\b" + link + r"(\d+(?:[.,]\d+)?)\s*°(?!\s*[-+*/:])", text)
+             if not re.search(r"[-+*/]\s*$", text[:m.start()])]  # "góc A + góc B = 110°" không phải số đo của B
+    # chuỗi biến đổi: góc B = (180° - 40°) / 2 = 70° thì lấy kết quả cuối
+    chain = re.search(r"[Gg]óc\s+([A-Z]{3}|[A-Z])\s*=[^;]*=\s*(\d+(?:[.,]\d+)?)\s*°\s*\.?\s*$", text)
+    if chain and text.count("góc", 0, chain.start(2)) == 1:
+        found.append(("angle", chain[1], f"{chain[2]}°"))
+    found += [("length", m[1], f"{m[2]} {m[3]}") for m in
+              re.finditer(r"(?<![A-Za-z])([A-Z]{2})" + link + r"(\d+(?:[.,]\d+)?)\s*(mm|cm|dm|km|m)\b", text)]
+    return found
+
+
+def complete_measures(script):
+    """AI hay quên khai báo số đo trên hình: đọc đề và bảng rồi tự thêm cung góc, số đo độ dài còn thiếu.
+    Chỉ thêm khi khớp tọa độ, nên không bao giờ ghi số sai lên hình."""
+    fig = script["figure"]
+    pts = {p["name"]: (p["x"], p["y"]) for p in fig["points"]}
+    objs, scenes = fig["objects"], script["scenes"]
+    if not pts or not scenes:
+        return
+
+    def sides(v):
+        for o in objs:
+            p = o["points"]
+            if o["type"] == "polygon" and v in p:
+                return p[p.index(v) - 1], p[(p.index(v) + 1) % len(p)]
+        near = {o["points"][1 - o["points"].index(v)] for o in objs
+                if o["type"] == "segment" and v in o["points"][:2]}
+        return tuple(sorted(near)) if len(near) == 2 else None
+
+    def direction(v, a):
+        dx, dy = pts[a][0] - pts[v][0], pts[a][1] - pts[v][1]
+        return math.atan2(dy, dx)
+
+    def same(kind, a, b):
+        if kind == "length":
+            return set(a[:2]) == set(b[:2])
+        if a[1] != b[1]:
+            return False
+        rays = lambda p: sorted(round(direction(p[1], x), 2) for x in (p[0], p[2]))
+        return rays(a) == rays(b)
+
+    def add(kind, name, label, scene):
+        if kind == "angle":
+            if len(name) == 1:
+                around = sides(name) if name in pts else None
+                if not around:
+                    return
+                points = [around[0], name, around[1]]
+            else:
+                points = list(name)
+            if float(label[:-1].replace(",", ".")) == 90:
+                return  # góc vuông đã có ký hiệu riêng
+        else:
+            points = list(name)
+        if any(n not in pts for n in points) or len({pts[n] for n in points}) < len(points):
+            return
+        old = [o for o in objs if o["type"] == kind and same(kind, o["points"], points)]
+        if any(o.get("label") for o in old):
+            return
+        new_id = "so_" + "".join(points)
+        while any(o["id"] == new_id for o in objs):
+            new_id += "_"
+        new = {"id": new_id, "type": kind, "points": points, "count": None, "dashed": None, "label": label}
+        lengths = [o for o in objs if o["type"] == "length"]
+        if check_measures({"objects": (lengths if kind == "length" else []) + [new]}, pts):
+            return
+        objs.append(new)
+        scene["show"].append(new_id)
+
+    problem = script["problem"]
+    items = problem["given"] + [q["text"] for q in problem["questions"]]
+    for scene in scenes:
+        if 0 <= scene["read"] < len(problem["given"]):  # số đo đề cho
+            for found in stated_measures(items[scene["read"]]):
+                add(*found, scene)
+        elif scene["read"] < 0:  # số đo vừa tính ra, ghi trên bảng
+            for line in scene.get("board") or []:
+                for found in stated_measures(line):
+                    add(*found, scene)
+    shown = {i for s in scenes for i in s["show"]}
+    reading = [s for s in scenes if s["read"] >= 0]
+    for o in objs:  # có khai báo mà quên cho hiện
+        if o["type"] in ("length", "angle") and o["id"] not in shown:
+            (reading or scenes)[-1]["show"].append(o["id"])
+
+
 def check_figure(script):
     """Kiểm tra bằng số: hình AI dựng có đúng các tính chất nó khai báo không."""
     errors = []

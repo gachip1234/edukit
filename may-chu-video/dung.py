@@ -420,8 +420,8 @@ class Video(Scene):
         arr = np.array(list(raw.values()))
         lo, hi = arr.min(axis=0), arr.max(axis=0)
         size = np.maximum(hi - lo, 1e-6)
-        k = min(5.2 / size[0], 3.75 / size[1])
-        center = np.array([-3.6, 0.6, 0])
+        k = min(5.0 / size[0], 3.75 / size[1])
+        center = np.array([-3.45, 0.6, 0])
         self.pts = {n: (p - (lo + hi) / 2) * k + center for n, p in raw.items()}
         self.centroid = sum(self.pts.values()) / len(self.pts)
 

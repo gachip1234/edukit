@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from tinh import check_math
-from common import check_figure, complete_ticks, prune_facts, read_options
+from common import complete_measures, check_figure, complete_ticks, prune_facts, read_options
 from goi_google import generate, make_client
 
 MODEL = os.environ.get("LLM_MODEL", "gemini-3.1-pro-preview")
@@ -281,6 +281,7 @@ def main():
         script = ask(client, prompt + extra, Script)
         prune_facts(script)
         complete_ticks(script)
+        complete_measures(script)
         errors = check_figure(script)
         if not errors:
             print("Soát lời giải...", flush=True)
