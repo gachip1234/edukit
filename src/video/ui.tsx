@@ -1,4 +1,6 @@
+import { Home, Monitor, Moon, Sun } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTheme } from '../utils/useTheme'
 import type { Job } from './api'
 
 export const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'
@@ -6,9 +8,9 @@ export const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm 
 export const field =
   'w-full rounded-xl border border-slate-300 bg-white p-2.5 text-base focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none md:text-sm'
 export const primary =
-  'inline-flex min-h-11 items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-bold text-white shadow-md shadow-blue-500/25 hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none'
+  'btn btn-solid inline-flex min-h-11 items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-bold text-white disabled:from-slate-300 disabled:to-slate-300'
 export const secondary =
-  'inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50'
+  'btn inline-flex min-h-11 items-center justify-center rounded-xl bg-white px-4 text-sm font-semibold text-slate-700'
 
 export const STATUS: Record<Job['status'], string> = {
   cho_soan: 'Chờ soạn',
@@ -60,11 +62,16 @@ export function Stepper({ status }: { status?: Job['status'] }) {
   )
 }
 
+const THEME = { light: 'Sáng', dark: 'Tối', system: 'Tự động' }
+const headButton = 'btn inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-semibold text-slate-700'
+
 export function Shell({ email, badge, children }: { email?: string; badge?: ReactNode; children: ReactNode }) {
+  const { preference, cycleTheme } = useTheme()
+  const ThemeIcon = preference === 'light' ? Sun : preference === 'dark' ? Moon : Monitor
   return (
     <>
       <header className="border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 py-3 sm:px-5">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <a
               href="/"
@@ -78,7 +85,15 @@ export function Shell({ email, badge, children }: { email?: string; badge?: Reac
               <p className="truncate text-xs text-slate-500">{email ?? 'EduKit dành cho giáo viên'}</p>
             </div>
           </div>
-          {badge}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {badge}
+            <a href="/" className={headButton}>
+              <Home size={16} /> Trang chủ
+            </a>
+            <button type="button" className={headButton} onClick={cycleTheme} title="Đổi giao diện: Sáng, Tối, Tự động theo máy">
+              <ThemeIcon size={16} /> {THEME[preference]}
+            </button>
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl space-y-4 p-3 pb-10 sm:p-5">{children}</main>

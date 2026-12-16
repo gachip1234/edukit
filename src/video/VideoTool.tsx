@@ -257,7 +257,7 @@ export default function VideoTool() {
       )}
       <button
         type="button"
-        className={`min-w-0 flex-1 rounded-xl border bg-white p-3 text-left text-sm hover:border-blue-400 ${job?.id === item.id ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}
+        className={`btn min-w-0 flex-1 rounded-xl bg-white p-3 text-left text-sm ${job?.id === item.id ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'}`}
         onClick={() => open(item.id)}
         aria-label={`${STATUS[item.status]}: ${item.title}`}
       >
@@ -273,7 +273,7 @@ export default function VideoTool() {
       {!RUNNING.includes(item.status) && (
         <button
           type="button"
-          className="mt-2 flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+          className="btn mt-2 flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-400 hover:text-red-600"
           onClick={() => void removeJobs([item], 'bài này')}
           aria-label={`Xóa: ${item.label || item.title}`}
           title="Xóa bài này"
@@ -357,10 +357,10 @@ export default function VideoTool() {
                       Đề có {list.length} bài, đã chọn {chosen.length}
                     </b>
                     <span className="flex gap-3">
-                      <button type="button" className="min-h-9 font-semibold text-blue-700" onClick={() => setList(list.map((item) => ({ ...item, on: chosen.length < list.length })))}>
+                      <button type="button" className="btn min-h-9 rounded-lg bg-white px-3 font-semibold text-blue-700" onClick={() => setList(list.map((item) => ({ ...item, on: chosen.length < list.length })))}>
                         {chosen.length < list.length ? 'Chọn tất cả' : 'Bỏ chọn'}
                       </button>
-                      <button type="button" className="min-h-9 text-slate-500" onClick={() => setList([])}>
+                      <button type="button" className="btn min-h-9 rounded-lg bg-white px-3 text-slate-500" onClick={() => setList([])}>
                         Đóng danh sách
                       </button>
                     </span>
@@ -380,7 +380,7 @@ export default function VideoTool() {
                               </div>
                             )}
                           </div>
-                          <button type="button" className="min-h-9 shrink-0 text-blue-700" onClick={() => setEditing(editing === i ? -1 : i)}>
+                          <button type="button" className="btn min-h-9 shrink-0 rounded-lg bg-white px-3 text-blue-700" onClick={() => setEditing(editing === i ? -1 : i)}>
                             {editing === i ? 'Xong' : 'Sửa'}
                           </button>
                         </div>
@@ -437,7 +437,7 @@ export default function VideoTool() {
                   <button
                     key={preset.label}
                     type="button"
-                    className={`min-h-9 rounded-full border px-3 text-xs font-medium ${style === preset.text ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 hover:bg-slate-50'}`}
+                    className={`btn min-h-9 rounded-full px-3 text-xs font-medium ${style === preset.text ? 'btn-solid bg-blue-600 text-white' : 'bg-white'}`}
                     onClick={() => setStyle(preset.text)}
                   >
                     {preset.label}
@@ -522,14 +522,14 @@ export default function VideoTool() {
                             ({parts.length} bài, xong {ready.length})
                           </span>
                         </b>
-                        <button type="button" className="min-h-9 px-1 text-xs text-red-600" onClick={() => void removeJobs(parts, `cả đề này (${parts.length} bài)`)}>
+                        <button type="button" className="btn min-h-9 rounded-lg bg-white px-2.5 text-xs text-red-600" onClick={() => void removeJobs(parts, `cả đề này (${parts.length} bài)`)}>
                           Xóa cả đề
                         </button>
                       </div>
                       <ul className="space-y-2">{parts.map(jobRow)}</ul>
                       <button
                         type="button"
-                        className="mt-2 min-h-10 w-full rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white disabled:opacity-40"
+                        className="btn btn-solid mt-2 min-h-10 w-full rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white disabled:opacity-40"
                         disabled={busy || ready.length < 2}
                         onClick={() => void mergeJobs(ready.map((item) => item.id))}
                       >
@@ -556,7 +556,7 @@ export default function VideoTool() {
                   <p>Đã chọn {picked.length} video. Chọn từ 2 video để ghép theo thứ tự bài.</p>
                   <button
                     type="button"
-                    className="mt-2 min-h-10 w-full rounded-lg bg-violet-600 px-3 font-semibold text-white disabled:opacity-40"
+                    className="btn btn-solid mt-2 min-h-10 w-full rounded-lg bg-violet-600 px-3 font-semibold text-white disabled:opacity-40"
                     disabled={busy || picked.length < 2 || picked.length > MAX_PARTS}
                     onClick={() => void mergeJobs(orderForMerge(jobs.filter((item) => picked.includes(item.id))).map((item) => item.id))}
                   >
@@ -625,7 +625,7 @@ function TeacherVideos() {
     <section className={card}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="font-bold">Video của giáo viên</h2>
-        <button type="button" className="min-h-9 text-sm font-semibold text-blue-700" onClick={() => void load()}>
+        <button type="button" className="btn min-h-9 rounded-lg bg-white px-3 text-sm font-semibold text-blue-700" onClick={() => void load()}>
           {rows ? 'Làm mới' : 'Xem danh sách'}
         </button>
       </div>
@@ -643,7 +643,7 @@ function TeacherVideos() {
               <Chip status={item.status} />
               {item.drive_url ? (
                 <>
-                  <button type="button" className="min-h-9 rounded-lg bg-blue-50 px-2.5 text-xs font-semibold text-blue-700" onClick={() => void copy(item.drive_url!)}>
+                  <button type="button" className="btn min-h-9 rounded-lg bg-blue-50 px-2.5 text-xs font-semibold text-blue-700" onClick={() => void copy(item.drive_url!)}>
                     Lấy link Drive
                   </button>
                   <a className="text-xs text-blue-700 underline" href={item.drive_url} target="_blank" rel="noreferrer">

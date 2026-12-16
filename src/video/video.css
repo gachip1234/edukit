@@ -1,5 +1,74 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
+@import "../theme.css";
 body {
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--app-bg) fixed;
+}
+
+/* Nút: viền mảnh, bóng nhẹ; rê chuột thì nhấc nhẹ và có vệt sáng quét qua như mặt gương */
+@layer components {
+  .btn {
+    --sheen: rgb(59 130 246 / 0.22);
+    position: relative;
+    overflow: hidden;
+    border-width: 1px;
+    border-style: solid;
+    border-color: color-mix(in oklab, currentColor 22%, transparent);
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.14), 0 5px 12px -6px rgb(15 23 42 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.18);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+    cursor: pointer;
+  }
+  .btn-solid {
+    --sheen: rgb(255 255 255 / 0.45);
+    border-color: rgb(255 255 255 / 0.35);
+  }
+  .btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, transparent 30%, var(--sheen) 48%, rgb(255 255 255 / 0.1) 56%, transparent 70%);
+    transform: translateX(-120%);
+    pointer-events: none;
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+    box-shadow: none;
+  }
+  @media (hover: hover) {
+    .btn:not(:disabled):hover {
+      transform: translateY(-2px);
+      filter: brightness(1.05) saturate(1.1);
+      box-shadow: 0 2px 4px rgb(15 23 42 / 0.16), 0 12px 22px -8px rgb(37 99 235 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.3);
+    }
+    .btn:not(:disabled):hover::after {
+      transform: translateX(120%);
+      transition: transform 0.65s ease;
+    }
+  }
+  .btn:not(:disabled):active {
+    transform: translateY(0) scale(0.97);
+  }
+  .dark .btn {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.6), 0 6px 14px -6px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  }
+  .dark .btn:not(.btn-solid) {
+    --sheen: rgb(255 255 255 / 0.16);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .btn:hover,
+  .btn:active {
+    transform: none !important;
+    transition: none;
+  }
+  .btn::after {
+    display: none;
+  }
 }
