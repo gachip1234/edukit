@@ -549,6 +549,31 @@ class Video(Scene):
             return WHITE, 6.5
         return "#9FD8FF", 4
 
+    def place_angle(self, label, o, arcs):
+        """Đặt số đo ngay ngoài cung, nằm gọn giữa hai cạnh. Góc hẹp thì lùi ra xa đỉnh hơn hoặc thu chữ lại."""
+        a, b, wide = self.rays(o)
+        v = self.pts[o["points"][1]]
+        mid = a + b
+        mid = mid / np.linalg.norm(mid) if np.linalg.norm(mid) > 1e-6 else UP
+        half = wide / 2
+        for x in self.objs.values():  # có đường phân giác, đường cao đi giữa góc thì ghi lệch sang một bên
+            if x["type"] == "segment" and o["points"][1] in x["points"][:2]:
+                other = self.pts[x["points"][1 - x["points"].index(o["points"][1])]] - v
+                if np.dot(other / np.linalg.norm(other), mid) > np.cos(min(0.12, half / 2)):
+                    mid = rotate_vector(mid, half / 2)
+                    half /= 2
+                    break
+        reach = min(np.linalg.norm(self.pts[n] - v) for n in (o["points"][0], o["points"][2]))
+        near = self.radius(o) + 0.09 * (arcs - 1) + 0.07
+        for _ in range(4):
+            support = lambda u: 0.5 * (abs(u[0]) * label.width + abs(u[1]) * label.height)
+            side = max(support(rotate_vector(rotate_vector(mid, s * half), PI / 2)) for s in (1, -1))
+            far = max(near + support(mid), (side + 0.04) / max(np.sin(min(half, PI / 2)), 0.05))
+            if far <= 0.55 * reach:
+                break
+            label.scale(0.88)
+        label.move_to(v + mid * far)
+
     def measure(self, o, rt):
         """Ghi số đo độ dài hoặc góc ngay trên hình. Trả về số giây đã dùng."""
         p = [self.pts[n] for n in o["points"]]
@@ -556,7 +581,7 @@ class Video(Scene):
         color = "#7CF5D0" if o["type"] == "length" else "#FFB86B"
         if o["type"] == "angle":
             color = self.stroke(o)[0]
-        label = Tex(safe(text), tex_template=TPL, font_size=32, color=color) if text else None
+        label = Tex(safe(text), tex_template=TPL, font_size=26, color=color) if text else None
         extra, parts = [], []
         if o["type"] == "length":
             d = p[1] - p[0]
@@ -566,7 +591,7 @@ class Video(Scene):
                 mid = p[0] + d * 0.34  # giữa đoạn đã có điểm (tên điểm): ghi số đo lệch sang một bên
             if np.dot(n, mid - self.centroid) < -0.05 or (abs(np.dot(n, mid - self.centroid)) <= 0.05 and n[1] < 0):
                 n = -n
-            label.move_to(mid + n * (0.2 + 0.5 * (abs(n[0]) * label.width + abs(n[1]) * label.height)))
+            label.move_to(mid + n * (0.09 + 0.5 * (abs(n[0]) * label.width + abs(n[1]) * label.height)))
         else:
             arcs = self.shape(o, color, MARK)
             arc = arcs[0]
@@ -576,11 +601,12 @@ class Video(Scene):
             wedge = VMobject(stroke_width=0, fill_color=color, fill_opacity=0.22).set_points_as_corners(
                 [v, *[arc.point_from_proportion(k / 12) for k in range(13)], v])
             if label:
-                label.move_to(v + mid * (self.radius(o) + 0.2 + 0.09 * len(arcs) + 0.5 * max(label.width, label.height)))
+                self.place_angle(label, o, len(arcs))
             extra = [Create(arcs), FadeIn(wedge.set_z_index(0))]
         if label:
-            back = BackgroundRectangle(label, color="#0D1726", fill_opacity=0.85, buff=0.07)
-            parts = [FadeIn(VGroup(back, label).set_z_index(3), scale=1.5)]
+            # không lót ô nền: chỉ viền mảnh quanh nét chữ cho dễ đọc khi có đường đi qua
+            label.set_stroke("#0D1726", width=4, background=True)
+            parts = [FadeIn(label.set_z_index(3), scale=1.3)]
         self.add_sound(self.pop)
         time = max(min(rt, 0.9), 0.5)
         self.play(*extra, *parts, run_time=time)
