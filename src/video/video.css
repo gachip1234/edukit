@@ -96,3 +96,20 @@ body {
     animation: none;
   }
 }
+
+/* Khung phần: viền xanh neon mảnh, đổ bóng sáng nổi nhẹ quanh khung */
+.neon-frame.neon-frame {
+  border-color: rgb(59 130 246 / 0.55);
+  box-shadow: 0 0 0 1px rgb(96 165 250 / 0.18), 0 0 14px -2px rgb(59 130 246 / 0.38), 0 10px 26px -12px rgb(37 99 235 / 0.4);
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+@media (hover: hover) {
+  .neon-frame.neon-frame:hover {
+    border-color: rgb(96 165 250 / 0.85);
+    box-shadow: 0 0 0 1px rgb(96 165 250 / 0.3), 0 0 20px 0 rgb(59 130 246 / 0.5), 0 14px 30px -12px rgb(37 99 235 / 0.5);
+  }
+}
+.dark .neon-frame.neon-frame {
+  border-color: rgb(96 165 250 / 0.7);
+  box-shadow: 0 0 0 1px rgb(96 165 250 / 0.25), 0 0 18px -2px rgb(59 130 246 / 0.55), 0 12px 28px -12px rgb(0 0 0 / 0.8);
+}

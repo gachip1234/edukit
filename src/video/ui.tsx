@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useTheme } from '../utils/useTheme'
 import type { Job } from './api'
 
-export const card = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'
+export const card = 'neon-frame rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5'
 // chữ 16px trên điện thoại để iPhone không tự phóng to khi bấm vào ô nhập
 export const field =
   'w-full rounded-xl border border-slate-300 bg-white p-2.5 text-base focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none md:text-sm'
@@ -171,7 +171,7 @@ export function Modal({
       className={`modal-backdrop fixed inset-0 z-50 items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm ${open ? 'flex' : 'hidden'}`}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-label={title} className="modal-panel w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/30">
+      <div role="dialog" aria-modal="true" aria-label={title} className="modal-panel neon-frame w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/30">
         <div className={`relative flex items-center gap-3 bg-gradient-to-r ${head} px-5 py-4 text-white`}>
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/30">
             <Icon size={20} />

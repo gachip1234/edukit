@@ -337,7 +337,7 @@ export default function VideoTool() {
       )}
 
       {!user ? (
-        <section className="mx-auto grid max-w-4xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-blue-900/10 md:grid-cols-[1.1fr_1fr]">
+        <section className="neon-frame mx-auto grid max-w-4xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-blue-900/10 md:grid-cols-[1.1fr_1fr]">
           <div className="relative overflow-hidden bg-gradient-to-br from-blue-700 via-indigo-700 to-violet-800 p-7 text-white sm:p-9">
             <div className="pointer-events-none absolute -top-16 -right-16 size-56 rounded-full bg-white/10 blur-2xl" />
             <div className="pointer-events-none absolute -bottom-20 -left-10 size-56 rounded-full bg-fuchsia-400/20 blur-2xl" />
