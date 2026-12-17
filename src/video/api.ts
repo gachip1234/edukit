@@ -3,8 +3,8 @@ export const API: string = import.meta.env.VITE_VIDEO_API ?? (import.meta.env.DE
 export type Voice = { id: string; label: string }
 type Counts = { soan: number; video: number }
 export type Mascot = { id: string; label: string; name: string }
-export type Config = { client_id: string; voices: Voice[]; mascots?: Mascot[]; estimate: Counts; quota: Counts }
-export type User = { email: string; admin: boolean; left: Counts | null } // lượt còn lại hôm nay; quản trị: null
+export type Config = { client_id: string; voices: Voice[]; mascots?: Mascot[]; estimate: Counts; quota: Counts; buy?: boolean }
+export type User = { email: string; admin: boolean; left: Counts | null; pending?: boolean } // lượt còn lại (video = kim cương, soan = bút lông chim); quản trị: null
 export type Scene = { id: string; part: string; say: string; subtitle: string; board: string[] }
 export type Job = {
   id: string

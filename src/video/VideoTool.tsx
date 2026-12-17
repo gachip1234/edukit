@@ -1,4 +1,4 @@
-import { Download, LogIn, Mic, RotateCcw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
+import { Download, Feather, Gem, LogIn, Mic, RotateCcw, Send, ShieldCheck, ShoppingCart, Sparkles, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API, call, setToken, upload, type Config, type Job, type Scene, type User } from './api'
 import MathText from './MathText'
@@ -54,6 +54,8 @@ export default function VideoTool() {
   const googleButton = useRef<HTMLDivElement>(null)
   const [loginOpen, setLoginOpen] = useState(true)
   const [redoing, setRedoing] = useState<Job | null>(null) // bài đang chờ xác nhận soạn lại
+  const [askCredits, setAskCredits] = useState(false) // hộp xin cấp thêm lượt
+  const [creditNote, setCreditNote] = useState('')
   const [asking, setAsking] = useState<{ ids: string[]; what: string } | null>(null) // bài đang chờ xác nhận xóa
   const jobBox = useRef<HTMLDivElement>(null)
   const loaded = useRef('') // mã việc đang sửa lời giải, để không ghi đè khi hỏi lại trạng thái
@@ -248,6 +250,15 @@ export default function VideoTool() {
       reveal()
     })
 
+  const sendCreditRequest = () =>
+    run(async () => {
+      await call('/credits/request', 'POST', { note: creditNote })
+      setAskCredits(false)
+      setCreditNote('')
+      setNote('Đã gửi yêu cầu cho quản trị viên. Khi được cấp lượt, số lượt trên đầu trang sẽ tăng.')
+      await refresh()
+    })
+
   const mergeJobs = (ids: string[]) =>
     run(async () => {
       const created = await call<{ id: string }>('/merge', 'POST', { jobs: ids })
@@ -323,10 +334,19 @@ export default function VideoTool() {
     )
 
   const badge = user && (
-    <span
-      className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${user.left?.video === 0 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}
-    >
-      {user.left ? `Còn ${user.left.video}/${config?.quota.video ?? 5} video hôm nay` : 'Quản trị · không giới hạn'}
+    <span className="flex shrink-0 items-center gap-1.5 text-xs font-bold">
+      {user.left ? (
+        <>
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 ${user.left.video === 0 ? 'bg-red-100 text-red-700' : 'bg-sky-100 text-sky-700'}`} title="Lượt tạo video">
+            <Gem size={14} /> {user.left.video}
+          </span>
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 ${user.left.soan === 0 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`} title="Lượt soạn lời giải">
+            <Feather size={14} /> {user.left.soan}
+          </span>
+        </>
+      ) : (
+        <span className="rounded-full bg-emerald-100 px-3 py-1.5 text-emerald-700">Quản trị · không giới hạn</span>
+      )}
     </span>
   )
 
@@ -338,6 +358,18 @@ export default function VideoTool() {
         <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-400">
           <ShieldCheck size={14} /> Chỉ dùng email để nhận diện tài khoản.
         </p>
+      </Modal>
+      <Modal open={askCredits} onClose={() => setAskCredits(false)} title="Xin cấp thêm lượt" icon={Send}>
+        <p className="text-sm text-slate-600">Tin nhắn sẽ gửi đến quản trị viên trong trang này. Thầy/cô có thể ghi thêm lý do (không bắt buộc).</p>
+        <textarea className={`${field} mt-3`} rows={3} maxLength={300} value={creditNote} onChange={(e) => setCreditNote(e.target.value)} placeholder="Ví dụ: em cần làm video cho đề ôn tập cuối kỳ" />
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className={secondary} onClick={() => setAskCredits(false)}>
+            Đóng
+          </button>
+          <button type="button" className={primary} onClick={() => void sendCreditRequest()}>
+            <Send size={16} className="mr-2" /> Gửi yêu cầu
+          </button>
+        </div>
       </Modal>
       <Modal open={!!redoing} onClose={() => setRedoing(null)} title="Soạn lại lời giải bài này?" icon={RotateCcw}>
         <p className="text-sm text-slate-600">
@@ -411,6 +443,27 @@ export default function VideoTool() {
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0 space-y-4">
             <Stepper status={job?.status} />
+
+            {user?.left && (user.left.video === 0 || user.left.soan === 0) && (
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+                <span className="flex gap-1.5">
+                  <Gem size={18} className={user.left.video === 0 ? 'text-red-600' : 'text-sky-600'} />
+                  <Feather size={18} className={user.left.soan === 0 ? 'text-red-600' : 'text-amber-600'} />
+                </span>
+                <p className="min-w-0 flex-1">
+                  Thầy/cô đã hết lượt {user.left.soan === 0 ? 'soạn lời giải (bút lông chim)' : 'tạo video (kim cương)'}.
+                  {user.pending ? ' Yêu cầu cấp lượt đã được gửi, quản trị viên sẽ xử lý sớm.' : ' Gửi yêu cầu để quản trị viên cấp thêm.'}
+                </p>
+                <button type="button" className={secondary} onClick={() => setAskCredits(true)}>
+                  <Send size={15} className="mr-2" /> {user.pending ? 'Nhắc lại' : 'Xin cấp thêm lượt'}
+                </button>
+                {config?.buy && (
+                  <button type="button" className={primary}>
+                    <ShoppingCart size={15} className="mr-2" /> Mua thêm lượt
+                  </button>
+                )}
+              </div>
+            )}
 
             <section className={card}>
               <h2 className="mb-3 font-bold">Đề bài</h2>
@@ -673,12 +726,91 @@ export default function VideoTool() {
                 </div>
               )}
             </section>
+            {user.admin && <CreditsAdmin />}
             {user.admin && <Teachers />}
             {user.admin && <TeacherVideos />}
           </aside>
         </div>
       )}
     </Shell>
+  )
+}
+
+type Person = { email: string; left: { video: number; soan: number } }
+type Request = { id: string; email: string; note: string; created: string }
+
+/** Quản trị: xem lượt của từng giáo viên, đọc yêu cầu xin lượt và cấp thêm. */
+function CreditsAdmin() {
+  const [data, setData] = useState<{ people: Person[]; requests: Request[] } | null>(null)
+  const [add, setAdd] = useState<Record<string, { video: string; soan: string }>>({})
+  const [note, setNote] = useState('')
+  const load = useCallback(async () => {
+    try {
+      setData(await call('/admin/credits'))
+    } catch (e) {
+      setNote((e as Error).message)
+    }
+  }, [])
+  useEffect(() => {
+    void load()
+  }, [load])
+  const give = async (email: string, video: number, soan: number) => {
+    try {
+      await call('/admin/credits', 'PUT', { email, video, soan })
+      setAdd((old) => ({ ...old, [email]: { video: '', soan: '' } }))
+      setNote(`Đã cập nhật lượt cho ${email}.`)
+      await load()
+    } catch (e) {
+      setNote((e as Error).message)
+    }
+  }
+  const dismiss = async (id: string) => {
+    await call(`/admin/credits/requests/${id}`, 'DELETE')
+    await load()
+  }
+  const edit = (email: string, key: 'video' | 'soan', value: string) =>
+    setAdd((old) => ({ ...old, [email]: { ...(old[email] ?? { video: '', soan: '' }), [key]: value } }))
+  const num = (text?: string) => Math.trunc(Number(text) || 0)
+  return (
+    <section className={card}>
+      <h2 className="mb-2 flex items-center gap-2 font-bold">
+        Lượt của giáo viên <Gem size={16} className="text-sky-600" /> <Feather size={16} className="text-amber-600" />
+      </h2>
+      {note && <p className="mb-2 text-xs text-slate-500">{note}</p>}
+      {data && data.requests.length > 0 && (
+        <ul className="mb-3 space-y-2">
+          {data.requests.map((r) => (
+            <li key={r.id} className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <b>{r.email}</b> <span className="text-xs text-amber-700">· {r.created}</span>
+              {r.note && <p className="mt-1">{r.note}</p>}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className="btn min-h-9 rounded-lg bg-white px-3 text-xs font-semibold text-blue-700" onClick={() => void give(r.email, 8, 16)}>
+                  Cấp 8 <Gem size={12} className="mx-0.5 inline" /> + 16 <Feather size={12} className="mx-0.5 inline" />
+                </button>
+                <button type="button" className="btn min-h-9 rounded-lg bg-white px-3 text-xs text-slate-500" onClick={() => void dismiss(r.id)}>
+                  Bỏ qua
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ul className="divide-y divide-slate-200 text-sm">
+        {(data?.people ?? []).map((p) => (
+          <li key={p.email} className="flex flex-wrap items-center gap-2 py-2">
+            <span className="min-w-0 flex-1 truncate">{p.email}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-bold text-sky-700"><Gem size={13} /> {p.left.video}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700"><Feather size={13} /> {p.left.soan}</span>
+            <input className={`${field} !w-16 !py-1`} inputMode="numeric" placeholder="+ KC" aria-label={`Cấp kim cương cho ${p.email}`} value={add[p.email]?.video ?? ''} onChange={(e) => edit(p.email, 'video', e.target.value)} />
+            <input className={`${field} !w-16 !py-1`} inputMode="numeric" placeholder="+ bút" aria-label={`Cấp bút lông chim cho ${p.email}`} value={add[p.email]?.soan ?? ''} onChange={(e) => edit(p.email, 'soan', e.target.value)} />
+            <button type="button" className="btn min-h-9 rounded-lg bg-white px-3 text-xs font-semibold text-blue-700" onClick={() => void give(p.email, num(add[p.email]?.video), num(add[p.email]?.soan))}>
+              Cấp
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">Nhập số dương để cấp thêm, số âm để thu hồi. Mặc định mỗi giáo viên có 8 kim cương (video) và 16 bút lông chim (soạn lời giải).</p>
+    </section>
   )
 }
 

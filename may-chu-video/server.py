@@ -41,7 +41,9 @@ DEV_LOGIN = os.environ.get("DEV_LOGIN", "").lower()  # chỉ có tác dụng v�
 SECRET = os.environ.get("APP_SECRET") or secrets.token_hex(32)
 QUALITY = os.environ.get("VIDEO_QUALITY", "qh")
 SELF_URL = os.environ.get("SELF_URL", "")  # địa chỉ của chính máy chủ trên Cloud Run
-USAGE = DATA / "usage.json"  # lượt đã dùng trong ngày
+USAGE = DATA / "luot.json"  # số lượt còn lại của từng người
+REQUESTS = DATA / "yeu_cau_luot.json"  # tin xin cấp lượt gửi cho quản trị viên
+BUY_ENABLED = os.environ.get("BUY_ENABLED", "") == "1"  # nút mua thêm lượt: tắt, sau này mới mở
 # nơi dựng tạm: ổ cục bộ. Không dùng %TEMP% của Windows vì dvisvgm (MiKTeX) không đổi được công thức ở đó
 WORK = Path(os.environ.get("WORK_DIR", HERE / "tmp")).resolve()
 WORK.mkdir(parents=True, exist_ok=True)
@@ -230,8 +232,7 @@ def charge(user, kind):
     """Trừ một lượt trước khi xếp việc. Gọi trong khóa."""
     day = han_muc.take(USAGE, user["email"], kind, unlimited=user["admin"])
     if day is None:
-        raise HTTPException(429, f"Hôm nay thầy/cô đã dùng hết {han_muc.LIMITS[kind]} lượt "
-                                 f"{han_muc.NAMES[kind]}. Lượt mới mở lại lúc 0 giờ.")
+        raise HTTPException(429, f"Thầy/cô đã hết lượt {han_muc.NAMES[kind]}. Hãy gửi yêu cầu cấp thêm lượt cho quản trị viên.")
     return {"email": user["email"], "kind": kind, "day": day}
 
 
@@ -240,8 +241,8 @@ def refund(job_id):
     with lock:
         used = (read_json(JOBS / job_id / "job.json") or {}).get("charged")
         if used:
-            if used["day"] == han_muc.now().strftime("%Y-%m-%d"):  # qua ngày thì lượt đã làm mới
-                han_muc.change(USAGE, used["email"], used["kind"], -1, used["day"])
+            if used["email"] != ADMIN:  # quản trị viên không bị trừ lượt nên không cộng lại
+                han_muc.change(USAGE, used["email"], used["kind"], 1)
             update(job_id, charged=None)
 
 
@@ -309,12 +310,32 @@ def view(job_id, meta, full=False):
 
 @app.get("/config")
 def config():
-    return {"client_id": CLIENT_ID, "voices": VOICES, "mascots": MASCOTS, "estimate": stats(), "quota": han_muc.LIMITS}
+    return {"client_id": CLIENT_ID, "voices": VOICES, "mascots": MASCOTS, "estimate": stats(), "quota": han_muc.LIMITS, "buy": BUY_ENABLED}
 
 
 @app.get("/me")
 def me(user=Depends(current_user)):
-    return {**user, "left": None if user["admin"] else han_muc.left(USAGE, user["email"])}
+    asked = any(r["email"] == user["email"] and not r["done"] for r in read_json(REQUESTS, []))
+    return {**user, "left": None if user["admin"] else han_muc.left(USAGE, user["email"]), "pending": asked}
+
+
+class CreditRequest(BaseModel):
+    note: str = Field("", max_length=300)
+
+
+@app.post("/credits/request")
+def ask_credits(body: CreditRequest, user=Depends(current_user)):
+    """Giáo viên hết lượt nhắn quản trị viên xin cấp thêm. Mỗi người chỉ có một yêu cầu đang chờ (gửi lại thì cập nhật)."""
+    with lock:
+        rows = read_json(REQUESTS, [])
+        now = han_muc.now().strftime("%Y-%m-%d %H:%M")
+        mine = next((r for r in rows if r["email"] == user["email"] and not r["done"]), None)
+        if mine:
+            mine.update(note=body.note.strip(), created=now)
+        else:
+            rows.append({"id": secrets.token_hex(6), "email": user["email"], "note": body.note.strip(), "created": now, "done": False})
+        write_json(REQUESTS, rows[-300:])
+    return {"ok": True}
 
 
 class Seq(BaseModel):
@@ -528,6 +549,49 @@ def merge(body: Merge, user=Depends(current_user)):
                                       "sources": sources, "created": han_muc.now().strftime("%Y-%m-%d %H:%M")})
         enqueue(job_id, "ghep")
     return view(job_id, read_json(job / "job.json"))
+
+
+@app.get("/admin/credits")
+def admin_credits(user=Depends(admin_only)):
+    """Số lượt của từng giáo viên và các yêu cầu xin cấp đang chờ."""
+    emails = sorted(set(teachers()) | {r["email"] for r in read_json(REQUESTS, [])})
+    return {"people": [{"email": e, "left": han_muc.left(USAGE, e)} for e in emails],
+            "requests": [r for r in reversed(read_json(REQUESTS, [])) if not r["done"]]}
+
+
+class Grant(BaseModel):
+    email: str
+    video: int = Field(0, ge=-1000, le=1000)
+    soan: int = Field(0, ge=-1000, le=1000)
+
+
+@app.put("/admin/credits")
+def grant(body: Grant, user=Depends(admin_only)):
+    """Cấp (số dương) hoặc thu hồi (số âm) lượt cho một giáo viên; yêu cầu của người đó được đóng lại."""
+    email = body.email.strip().lower()
+    if email not in teachers():
+        raise HTTPException(404, "Không có giáo viên này trong danh sách.")
+    with lock:
+        for kind, step in (("video", body.video), ("soan", body.soan)):
+            if step:
+                han_muc.change(USAGE, email, kind, step)
+        rows = read_json(REQUESTS, [])
+        for r in rows:
+            if r["email"] == email:
+                r["done"] = True
+        write_json(REQUESTS, rows)
+    return {"email": email, "left": han_muc.left(USAGE, email)}
+
+
+@app.delete("/admin/credits/requests/{request_id}")
+def dismiss_request(request_id: str, user=Depends(admin_only)):
+    with lock:
+        rows = read_json(REQUESTS, [])
+        for r in rows:
+            if r["id"] == request_id:
+                r["done"] = True
+        write_json(REQUESTS, rows)
+    return {"ok": True}
 
 
 class Teachers(BaseModel):
