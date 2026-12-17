@@ -57,11 +57,23 @@ export async function upload<T>(path: string, file: File): Promise<T> {
   return read<T>(response)
 }
 
+const FIELDS: Record<string, string> = { say: 'lời đọc', subtitle: 'phụ đề', board: 'ghi bảng', style: 'phong cách', voice: 'giọng đọc', problem: 'đề bài' }
+
+/** Máy chủ báo lỗi dữ liệu theo từng ô: nói rõ ô nào của cảnh nào để thầy/cô sửa. */
+function explain(detail: unknown): string {
+  const first = Array.isArray(detail) ? (detail[0] as { loc?: (string | number)[]; msg?: string }) : undefined
+  if (!first?.loc) return 'Máy chủ từ chối yêu cầu, hãy kiểm tra dữ liệu.'
+  const scene = first.loc.findIndex((part) => part === 'scenes')
+  const where = scene >= 0 && typeof first.loc[scene + 1] === 'number' ? `cảnh ${Number(first.loc[scene + 1]) + 1}, ` : ''
+  const field = FIELDS[String(first.loc.find((part) => typeof part === 'string' && part in FIELDS) ?? '')] ?? first.loc.join(' ')
+  return `Máy chủ từ chối: ${where}ô "${field}" chưa hợp lệ (${first.msg ?? 'sai dữ liệu'}). Thầy/cô sửa ô này rồi thử lại.`
+}
+
 async function read<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     if (response.status === 401) setToken('')
-    throw new Error(typeof data.detail === 'string' ? data.detail : 'Máy chủ từ chối yêu cầu, hãy kiểm tra dữ liệu.')
+    throw new Error(typeof data.detail === 'string' ? data.detail : explain(data.detail))
   }
   return data as T
 }

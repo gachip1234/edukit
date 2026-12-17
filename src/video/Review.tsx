@@ -51,7 +51,7 @@ export default function Review({ job, scenes, busy, videosLeft, onEdit, onApprov
                 <textarea className={`${field} mt-1 font-normal`} rows={2} value={scene.subtitle} onChange={(e) => onEdit(i, { subtitle: e.target.value })} />
               </label>
               <label className="block text-xs font-semibold">
-                Ghi bảng (mỗi dòng một ý, tối đa 4 dòng)
+                Ghi bảng (mỗi dòng một ý, tối đa 8 dòng)
                 <textarea
                   className={`${field} mt-1 font-mono font-normal`}
                   rows={3}

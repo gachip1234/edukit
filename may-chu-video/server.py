@@ -395,9 +395,9 @@ def delete_job(job_id: str, user=Depends(current_user)):
 
 
 class SceneEdit(BaseModel):
-    say: str = Field(min_length=1, max_length=600)
-    subtitle: str = Field(max_length=600)
-    board: list[str] = Field(max_length=4)
+    say: str = Field(min_length=1, max_length=1500)
+    subtitle: str = Field(max_length=1500)
+    board: list[str] = Field(max_length=8)  # phần trắc nghiệm có bảng đáp án dài; bảng tự lật trang khi đầy
 
 
 class Approve(BaseModel):
