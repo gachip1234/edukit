@@ -797,8 +797,8 @@ function CreditsAdmin() {
       )}
       <ul className="divide-y divide-slate-200 text-sm">
         {(data?.people ?? []).map((p) => (
-          <li key={p.email} className="flex flex-wrap items-center gap-2 py-2">
-            <span className="min-w-0 flex-1 truncate">{p.email}</span>
+          <li key={p.email} className="flex flex-wrap items-center gap-2 py-2.5">
+            <span className="w-full font-medium break-all">{p.email}</span>
             <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-bold text-sky-700"><Gem size={13} /> {p.left.video}</span>
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700"><Feather size={13} /> {p.left.soan}</span>
             <input className={`${field} !w-16 !py-1`} inputMode="numeric" placeholder="+ KC" aria-label={`Cấp kim cương cho ${p.email}`} value={add[p.email]?.video ?? ''} onChange={(e) => edit(p.email, 'video', e.target.value)} />
