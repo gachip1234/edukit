@@ -3,5 +3,6 @@
 !requirements.txt
 !*.py
 !assets/stickers/*.png
+!assets/stickers/*/*.png
 !Dockerfile.base
 !Dockerfile.app

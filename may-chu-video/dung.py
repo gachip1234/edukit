@@ -83,6 +83,12 @@ def split_choices(text):
     return text[:found[0].start()].strip(), options
 
 
+def is_quiz():
+    """Đề trắc nghiệm: có câu hỏi kèm phương án A, B, ..."""
+    problem = SCRIPT["problem"]
+    return any(split_choices(t)[1] for t in problem["given"] + [q["text"] for q in problem["questions"]])
+
+
 def choice_grid(options, size, width):
     """Mỗi phương án một ô riêng có huy hiệu chữ cái; ngắn thì xếp hai cột, dài thì một cột. Trả về (nhóm, {chữ: ô})."""
     cols = 2 if max(len(c) for _, c in options) <= 26 and len(options) > 2 else 1
@@ -196,7 +202,7 @@ class Video(Scene):
         asked = [q["text"] if len(questions) == 1 or re.match(r"\s*(?:Câu|Bài)\s*\d", q["text"], re.I)
                  else f"{q['label']}) {q['text']}" for q in questions]
         items = given + asked
-        choice_quiz = any(split_choices(t)[1] for t in items)  # đề trắc nghiệm: mỗi câu tự có đủ phương án, bỏ dòng giả thiết gộp
+        choice_quiz = is_quiz()  # đề trắc nghiệm: mỗi câu tự có đủ phương án, bỏ dòng giả thiết gộp
         visuals = Visuals(SCRIPT, JOB, lambda t, size, color: Tex(safe(t), tex_template=TPL, font_size=size, color=color))
         stage, stage_key, chips, chip_of = Group(), None, [], {}
         note, underline = None, None
@@ -382,12 +388,22 @@ class Video(Scene):
             # chờ giọng đọc nhắc tới rồi mới vẽ
             new = sorted(((draw_time(self.objs[o], sc["say"], au["dur"], sc.get("cues") or []), k, o)
                           for k, o in enumerate(plan[i]) if o not in shown))
+            if choice_quiz and HAS_FIG:
+                gone = not rows and not opening  # cảnh tổng kết: dọn hình câu cuối
+                if (sc.get("question") and sc["question"] != self.group) or (gone and self.group is not None):
+                    used += self.clear_figure()  # hình câu sau thay hình câu trước, không vẽ đè
+                    shown.clear()
+                    self.use_group(sc["question"] if sc.get("question") else None)
+                    new = sorted(((draw_time(self.objs[o], sc["say"], au["dur"], sc.get("cues") or []), k, o)
+                                  for k, o in enumerate(plan[i]) if o not in shown))
             for at, _, oid in new:
                 wait = start + at - self.renderer.time
                 if wait > 0.04:
                     self.wait(wait)
                 shown.add(oid)
+                before = {id(m) for m in self.mobjects}
                 self.draw(oid, 1.0 if self.objs[oid]["type"] == "polygon" else 0.6)
+                self.fig_mobs += [m for m in self.mobjects if id(m) not in before]
 
             # hình lóe neon đúng lúc giọng đọc nhắc tới (ước theo vị trí cụm chữ trong lời đọc)
             glows = VGroup()
@@ -598,6 +614,7 @@ class Video(Scene):
         fig = SCRIPT["figure"]
         self.objs = {o["id"]: o for o in fig["objects"]}
         self.labelled = set()
+        self.active, self.fig_mobs, self.group, self.groups = set(self.objs), [], None, {}
         if not fig["points"]:
             return
         raw = {p["name"]: np.array([p["x"], p["y"], 0.0]) for p in fig["points"]}
@@ -608,6 +625,43 @@ class Video(Scene):
         center = np.array([-3.45, 0.6, 0])
         self.pts = {n: (p - (lo + hi) / 2) * k + center for n, p in raw.items()}
         self.centroid = sum(self.pts.values()) / len(self.pts)
+        self.whole = (self.pts, self.centroid, set(self.objs))
+        self.fig_mobs, self.group = [], None
+        self.groups = {}
+        if is_quiz():  # trắc nghiệm: mỗi câu một hình riêng, tự canh cỡ và vị trí cho vừa khung
+            plan = show_plan(SCRIPT["scenes"], self.objs)
+            members = {}
+            for scene, oids in zip(SCRIPT["scenes"], plan):
+                if scene.get("question") and oids:
+                    members.setdefault(scene["question"], []).extend(oids)
+            for key, oids in members.items():
+                names = {n for o in oids for n in self.objs[o]["points"] if n in raw}
+                if not names:
+                    continue
+                part = np.array([raw[n] for n in names])
+                low, high = part.min(axis=0), part.max(axis=0)
+                span = np.maximum(high - low, 1e-6)
+                scale = min(5.0 / span[0], 3.75 / span[1])
+                pts = {n: (raw[n] - (low + high) / 2) * scale + center for n in names}
+                self.groups[key] = (pts, sum(pts.values()) / len(pts), set(oids))
+
+    def use_group(self, key):
+        """Chuyển sang hình của câu `key` (tọa độ, đối tượng riêng); không có thì dùng hình chung."""
+        self.group = key
+        self.pts, self.centroid, self.active = self.groups.get(key, self.whole)
+
+    def live(self):
+        return [o for i, o in self.objs.items() if i in self.active]
+
+    def clear_figure(self):
+        """Xóa hình câu trước (cả tên điểm, số đo) trước khi vẽ hình câu sau, tránh vẽ đè."""
+        alive = [m for m in self.fig_mobs if m in self.mobjects]
+        if alive:
+            self.play(*[FadeOut(m) for m in alive], run_time=0.5)
+            self.remove(*alive)
+        self.fig_mobs = []
+        self.labelled.clear()
+        return 0.5 if alive else 0.0
 
     def shape(self, o, color, width):
         p = [self.pts[n] for n in o["points"]]
@@ -648,7 +702,7 @@ class Video(Scene):
         return a, b, np.arccos(np.clip(np.dot(a, b), -1, 1))
 
     def same_vertex(self, o):
-        return [(x, self.rays(x)) for x in self.objs.values()
+        return [(x, self.rays(x)) for x in self.live()
                 if x["type"] == "angle" and x["points"][1] == o["points"][1]]
 
     def arc_count(self, o):
@@ -721,7 +775,7 @@ class Video(Scene):
         if o.get("dashed"):
             return "#8FA3C4", 3
         sides = set()
-        for other in self.objs.values():
+        for other in self.live():
             if other["type"] == "polygon":
                 p = other["points"]
                 sides |= {frozenset((p[k], p[(k + 1) % len(p)])) for k in range(len(p))}
@@ -736,7 +790,7 @@ class Video(Scene):
         mid = a + b
         mid = mid / np.linalg.norm(mid) if np.linalg.norm(mid) > 1e-6 else UP
         half = wide / 2
-        for x in self.objs.values():  # có đường phân giác, đường cao đi giữa góc thì ghi lệch sang một bên
+        for x in self.live():  # có đường phân giác, đường cao đi giữa góc thì ghi lệch sang một bên
             if x["type"] == "segment" and o["points"][1] in x["points"][:2]:
                 other = self.pts[x["points"][1 - x["points"].index(o["points"][1])]] - v
                 if np.dot(other / np.linalg.norm(other), mid) > np.cos(min(0.12, half / 2)):

@@ -361,6 +361,14 @@ def create(body: NewJob, user=Depends(current_user)):
         raise HTTPException(422, "Giọng đọc không hợp lệ.")
     if body.mascot not in {m["id"] for m in MASCOTS}:
         raise HTTPException(422, "Linh thú không hợp lệ.")
+    if body.seq:  # đề nhiều bài: bài nào gửi sau cũng giữ đúng giọng, phong cách và linh thú của bài đầu
+        for path in JOBS.glob("*/job.json"):
+            meta = read_json(path)
+            if meta.get("group") == body.seq.group and meta.get("owner") == user["email"]:
+                first = read_json(path.parent / "options.json", {})
+                if first.get("voice") in {v["id"] for v in VOICES}:
+                    body.voice, body.style, body.mascot = first["voice"], first.get("style", ""), first.get("mascot", "cu")
+                break
     with lock:
         charged = charge(user, "soan")
         job_id = secrets.token_hex(8)
