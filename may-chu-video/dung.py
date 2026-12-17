@@ -39,6 +39,7 @@ STICKERS = Path(__file__).parent / "assets" / "stickers" / ("" if MASCOT == "cu"
 if not (STICKERS / "chao.png").exists():  # linh thú chưa có bộ ảnh thì dùng cú
     STICKERS = Path(__file__).parent / "assets" / "stickers"
 OWL_AT = np.array([-5.6, -2.95, 0])
+FACING = {"cu": 1, "meo": -1, "cao": -1, "gau": 1, "tho": 1}  # ảnh gốc của từng linh thú nhìn về bên nào
 OWL_H = 1.4  # cú nhỏ gọn, đi dạo quanh góc dưới bên trái
 BUBBLE_AT = np.array([-3.6, -2.55, 0]) if SPLIT else np.array([-5.7, -1.45, 0])
 PIN_AT, PIN_W = (np.array([-3.35, -2.75, 0]), 2.6) if SPLIT else (np.array([-5.6, -1.15, 0]), 2.2)
@@ -605,7 +606,7 @@ class Video(Scene):
     def bob(self, owl):
         """Cú nhún nhảy nhẹ cho sinh động."""
         t = [0.0]
-        last = [OWL_AT[0], 1]  # vị trí ngang lần trước, hướng đang nhìn (1 = sang phải, như ảnh gốc)
+        last = [OWL_AT[0], FACING.get(MASCOT, 1)]  # hướng ảnh gốc đang nhìn (1 = sang phải, -1 = sang trái)
 
         def move(m, dt):
             t[0] += dt
