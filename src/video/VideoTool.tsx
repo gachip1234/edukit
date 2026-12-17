@@ -5,7 +5,7 @@ import MathText from './MathText'
 import ProblemBox from './ProblemBox'
 import { splitExam, type Problem } from './problems'
 import Review from './Review'
-import { card, Chip, field, Modal, primary, RUNNING, secondary, Shell, STATUS, Stepper } from './ui'
+import { card, Chip, field, Modal, primary, Progress, RUNNING, secondary, Shell, STATUS, Stepper } from './ui'
 
 const STYLE_PRESETS = [
   { key: '', label: 'Vui nhộn', text: '' },
@@ -544,9 +544,7 @@ export default function VideoTool() {
                   </p>
                   {RUNNING.includes(job.status) && (
                     <>
-                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-blue-100">
-                        <div className="h-full w-1/2 animate-pulse rounded-full bg-blue-600" />
-                      </div>
+                      <Progress job={job} label={job.status === 'dang_soan' ? 'Đang soạn lời giải' : job.step ? STEPS[job.step] : undefined} />
                       <p className="mt-2 text-sm text-blue-700">
                         {job.eta ? `Còn khoảng ${minutes(job.eta)} phút.` : 'Sắp xong...'} Thầy/cô có thể đóng trang và quay lại sau.
                       </p>

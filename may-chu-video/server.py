@@ -294,6 +294,9 @@ def view(job_id, meta, full=False):
     opts = read_json(JOBS / job_id / "options.json", {})
     out["voice"], out["style"], out["mascot"] = opts.get("voice", ""), opts.get("style", ""), opts.get("mascot", "cu")
     out["eta"] = eta(job_id)
+    if meta["status"] in ("cho_soan", "dang_soan", "cho_dung", "dang_dung"):  # để thanh tiến độ chạy theo thời gian thật
+        out["elapsed"] = int(time.time() - meta["started"]) if meta.get("started") else None
+        out["cost"] = int(stats().get("soan" if meta["status"] in ("cho_soan", "dang_soan") else "video", 180))
     if meta["status"] == "xong" and (JOBS / job_id / "video.mp4").exists():  # tệp có thể đã được dọn
         expires = int(time.time()) + 3600
         out["download"] = f"/jobs/{job_id}/video?expires={expires}&sig={sign(job_id, expires)}"

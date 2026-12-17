@@ -1,5 +1,5 @@
 import { Home, Monitor, Moon, Sun, X, type LucideIcon } from 'lucide-react'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTheme } from '../utils/useTheme'
 import type { Job } from './api'
 
@@ -45,6 +45,45 @@ export function Chip({ status }: { status: Job['status'] }) {
 const STEPS = ['Đề bài', 'Duyệt lời giải', 'Video']
 
 /** Ba bước làm video, sáng bước đang ở. */
+/** Thanh tiến độ: mỗi 1% thời gian dự kiến thì dài thêm một đoạn, có số phần trăm. */
+export function Progress({ job, label }: { job: Job; label?: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  const [got, setGot] = useState(() => Date.now())
+  useEffect(() => setGot(Date.now()), [job.elapsed, job.status, job.step])
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [])
+  const waiting = job.elapsed == null
+  const cost = Math.max(job.cost ?? 180, 30)
+  const seconds = waiting ? 0 : (job.elapsed ?? 0) + Math.max(0, now - got) / 1000
+  const pct = waiting ? 0 : Math.min(99, Math.floor((seconds / cost) * 100))
+  return (
+    <div className="mt-4">
+      <div className="mb-1.5 flex items-end justify-between gap-3">
+        <span className="text-sm font-medium text-blue-700">{waiting ? 'Đang chờ đến lượt...' : label || 'Đang xử lý...'}</span>
+        <span className="text-2xl leading-none font-bold tabular-nums text-blue-700">
+          {pct}
+          <span className="text-sm font-semibold">%</span>
+        </span>
+      </div>
+      <div className="relative h-4 overflow-hidden rounded-full bg-blue-100 shadow-inner">
+        <div
+          className="relative h-full rounded-full bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-600 shadow-[0_0_12px_rgba(59,130,246,.55)] transition-[width] duration-700 ease-out"
+          style={{ width: `${waiting ? 0 : Math.max(pct, 2)}%` }}
+        >
+          <div className="absolute inset-0 animate-pulse bg-gradient-to-b from-white/40 to-transparent" />
+        </div>
+        {/* vạch chia: mỗi vạch là 1% */}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{ backgroundImage: 'repeating-linear-gradient(90deg, transparent 0, transparent calc(1% - 1px), rgba(255,255,255,.55) calc(1% - 1px), rgba(255,255,255,.55) 1%)' }}
+        />
+      </div>
+    </div>
+  )
+}
+
 export function Stepper({ status }: { status?: Job['status'] }) {
   const now = !status ? 0 : ['cho_soan', 'dang_soan', 'cho_duyet', 'loi'].includes(status) ? 1 : 2
   return (

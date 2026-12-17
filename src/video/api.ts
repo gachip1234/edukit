@@ -15,6 +15,8 @@ export type Job = {
   error?: string
   warning?: string
   eta?: number | null
+  elapsed?: number | null
+  cost?: number
   download?: string
   drive_url?: string
   voice?: string // giọng đã chọn lúc soạn
