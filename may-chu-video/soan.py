@@ -215,6 +215,8 @@ Các cảnh không giải câu nào thì question="".
   chart: chỉ khi đề có biểu đồ hay bảng số liệu; chép đúng số trong đề (ghi cả số liệu đó vào given).
          kind: "cot" (biểu đồ cột, bảng tần số), "duong" (biểu đồ đoạn thẳng, số liệu theo thời gian),
          "tron" (biểu đồ quạt tròn); đề nói loại nào thì dùng loại đó.
+         Biểu đồ quạt tròn: values là số liệu từng phần như đề cho (bộ dựng tự tính và ghi % ngay trong mỗi quạt, chú giải chỉ ghi tên);
+         labels chỉ là TÊN đối tượng, không kèm số.
   scene.view: id của 1 hoặc 2 hình (picture, solid hoặc "chart") hiện từ cảnh này; [] là giữ hình đang có. Cảnh nào
          cũng nên có hình để xem. scene.facts: id thẻ bắt đầu hiện (khi đọc đến số liệu đó). scene.bars: tên (label) các cột, điểm hoặc phần quạt cần làm
          sáng; giữ nguyên danh sách ở mọi cảnh còn đang nói về chúng.

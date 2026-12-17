@@ -11,6 +11,7 @@ from hieu_ung import neon
 
 GOLD_K, CORAL, TEAL, SKY, LIME, PINK, PAPER = "#FFC857", "#FF7F6B", "#4ECDC4", "#6FA8FF", "#8BD17C", "#F78FB3", "#13233a"
 WATER = "#59C3FF"
+MUTED = "#8A97AD"
 COLORS = [GOLD_K, TEAL, PINK, LIME, SKY, CORAL]
 # vùng bên trái, phía trên cú thầy giáo
 AREA_CENTER, AREA_W, AREA_H = np.array([-3.55, 1.38, 0]), 6.4, 2.75
@@ -20,6 +21,14 @@ FACT_TOP = -0.55
 def number(text, default):
     m = re.search(r"\d+(?:[.,]\d+)?", text or "")
     return float(m.group().replace(",", ".")) if m else default
+
+
+def axis_scale(top):
+    """Giá trị lớn nhất của trục và bước chia 'tròn' (1, 2, 5 nhân lũy thừa 10), khoảng 4 đến 5 vạch."""
+    raw = top / 4
+    base = 10 ** np.floor(np.log10(raw))
+    tick = next(m * base for m in (1, 2, 2.5, 5, 10) if m * base >= raw)
+    return float(np.ceil(top / tick) * tick), float(tick)
 
 
 def wet(mobject):
@@ -185,7 +194,7 @@ class Visuals:
         show = [f"{v:g}".replace(".", "{,}") for v in values]
         self.items, static, moving = {}, VGroup(), []
         if kind == "tron":
-            radius, total, start = 1.05, sum(values) or 1, PI / 2
+            radius, total, start = 1.25, sum(values) or 1, PI / 2
             hub = Dot(ORIGIN, radius=0.01).set_opacity(0)
             legend = VGroup()
             for i, (name, value) in enumerate(zip(labels, values)):
@@ -193,18 +202,34 @@ class Visuals:
                 color = COLORS[i % len(COLORS)]
                 sector = Sector(radius=radius, start_angle=start, angle=angle, fill_color=color, fill_opacity=0.95,
                                 stroke_color=PAPER, stroke_width=3)
+                # phần trăm nằm ngay trong quạt (quạt nhỏ thì đặt bên ngoài); chú giải chỉ ghi tên
+                percent = 100 * value / total
+                places = 0 if abs(percent - round(percent)) < 0.05 else 1
+                mid = start + angle / 2
+                small = percent < 8
+                pct = DecimalNumber(0, num_decimal_places=places, unit=r"\%", font_size=26,
+                                    color=WHITE if small else "#0d1726")
+                pct.move_to((radius * (1.28 if small else 0.64)) * np.array([np.cos(mid), np.sin(mid), 0]))
+                pct.set_z_index(3)
                 start += angle
                 row = VGroup(Square(0.2, fill_color=color, fill_opacity=1, stroke_width=0),
-                             self.label(f"{name}: {show[i]}", 24)).arrange(RIGHT, buff=0.14)
+                             self.label(name, 24)).arrange(RIGHT, buff=0.14)
                 legend.add(row)
-                self.items[name] = VGroup(sector, row)
-                moving.append((sector, row))
+                self.items[name] = VGroup(sector, row, pct)
+                moving.append((sector, row, pct, percent))
             legend.arrange(DOWN, aligned_edge=LEFT, buff=0.14).next_to(Circle(radius), RIGHT, buff=0.45)
             static.add(hub)
             g = VGroup(static, *[self.items[n] for n in labels])
         else:
-            w, h, top = width - 0.3, 2.0, max(values) or 1
+            w, h = width - 0.3, 2.0
+            top, tick = axis_scale(max(values) or 1)
+            for k in range(1, int(round(top / tick)) + 1):  # vạch chia và đường kẻ mờ để đọc số liệu chính xác
+                y = h * k * tick / top
+                static.add(Line([0, y, 0], [w, y, 0], color=MUTED, stroke_width=1, stroke_opacity=0.35))
+                static.add(self.label(f"{k * tick:g}".replace(".", "{,}"), 16, MUTED).move_to([-0.3, y, 0]))
             static.add(Line([0, 0, 0], [w, 0, 0], color=WHITE, stroke_width=3))
+            if kind != "duong":
+                static.add(Line([0, 0, 0], [0, h + 0.1, 0], color=WHITE, stroke_width=2))
             if kind == "duong":
                 static.add(Line([0, 0, 0], [0, h + 0.15, 0], color=WHITE, stroke_width=3))
             step, previous = w / len(values), None
@@ -247,9 +272,10 @@ class Visuals:
         steps = []
         for part in g.moving:
             if g.kind == "tron":
-                sector, row = part
+                sector, row, pct, percent = part
                 steps.append(AnimationGroup(GrowFromPoint(sector, g.static[0].get_center()),
-                                            FadeIn(row, shift=LEFT * 0.25)))
+                                            FadeIn(row, shift=LEFT * 0.25),
+                                            ChangeDecimalToValue(pct, percent, introducer=True)))  # số phần trăm chạy từ 0 lên
                 continue
             mark, text, link = part
             if g.kind == "cot":
