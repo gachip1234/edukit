@@ -108,7 +108,38 @@ def show_plan(scenes, objs):
             need = set(objs[oid]["points"])
             later = [j for j in reading if j >= i and need <= heard[j]]
             plan[later[0] if i in heard and later else i].append(oid)
+    # ký hiệu (vạch bằng nhau, cung góc, góc vuông, số đo) chỉ vẽ SAU hình mà nó đánh dấu: cùng cảnh hoặc cảnh sau
+    where = {oid: i for i, ids in enumerate(plan) for oid in ids}
+    for oid in [o for ids in plan for o in ids if objs[o]["type"] in MARKS]:
+        later = [where[d] for d in marked(objs, oid) if d in where]
+        if later and max(later) > where[oid]:
+            plan[where[oid]].remove(oid)
+            where[oid] = max(later)
+            plan[where[oid]].append(oid)
     return plan
+
+
+MARKS = ("ticks", "angle", "right_angle", "length")
+
+
+def marked(objs, oid):
+    """Các đoạn/đa giác mà ký hiệu `oid` đánh dấu: phải có mặt trên hình trước khi vẽ ký hiệu."""
+    pts = set(objs[oid]["points"])
+    return [d for d, o in objs.items()
+            if o["type"] in ("segment", "polygon") and o["points"] and (set(o["points"]) <= pts or pts <= set(o["points"]))]
+
+
+def draw_sequence(objs, ids, say, dur, cues=()):
+    """Thứ tự vẽ trong một cảnh: điểm, rồi hình (đoạn, đa giác), cuối cùng mới đến ký hiệu của hình đó,
+    đúng thời điểm lời giảng nhắc tới; ký hiệu không bao giờ lên trước hình nó đánh dấu."""
+    times = {o: draw_time(objs[o], say, dur, cues) for o in ids}
+    for o in ids:
+        if objs[o]["type"] in MARKS:
+            deps = [times[d] for d in marked(objs, o) if d in times]
+            if deps:
+                times[o] = max(times[o], max(deps) + 0.3)
+    rank = lambda o: 2 if objs[o]["type"] in MARKS else 0 if objs[o]["type"] == "point" else 1
+    return sorted((times[o], rank(o), k, o) for k, o in enumerate(ids))
 
 
 def complete_ticks(script):

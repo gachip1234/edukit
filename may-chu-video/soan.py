@@ -171,7 +171,7 @@ Các cảnh không giải câu nào thì question="".
   THỨ TỰ điểm: right_angle=[cạnh, ĐỈNH, cạnh]; midpoint=[TRUNG ĐIỂM, đầu mút, đầu mút] (trung điểm đứng đầu);
   parallel, perpendicular=[A,B,C,D] nghĩa là AB với CD; collinear=[A,B,C].
 - scenes: 10 đến 22 cảnh, mỗi cảnh một ý (đề trắc nghiệm nhiều câu: theo hướng dẫn riêng bên dưới).
-  part: tiêu đề phần ("Mở đầu", "Đề bài", "Câu a", "Câu b", "Tổng kết").
+  part: tiêu đề phần ("Mở đầu", "Đề bài", "Câu a", "Câu b", "Tổng kết"). Chỉ đổi part khi sang câu/ý mới hoặc phần lớn; các cảnh trong cùng một câu giữ NGUYÊN part để video ít chuyển cảnh.
   say: lời giảng để máy đọc, KHÔNG có ký hiệu hay công thức, viết như đọc: "tam giác A B C", "A B bằng sáu xăng ti mét",
        "B C bình phương". Tối đa 45 chữ. Giọng thầy/cô linh thú HÀI HƯỚC, VUI NHỘN, giàu cảm xúc:
        cảm thán ("Ôi chà!", "Khoan khoan!", "Tèn ten!", "Hehe"), hỏi đố rồi mới trả lời, ví von dí dỏm gần gũi học trò,
@@ -190,7 +190,9 @@ Các cảnh không giải câu nào thì question="".
        say = 2 đến 5 chữ ĐẦU của chỗ nhắc, chép NGUYÊN VĂN từ say của cảnh (đúng dấu, đúng chữ hoa);
        ids = id các đối tượng đang được nhắc tới, ví dụ "A B bằng C D" thì ids là CẢ HAI ticks (và hai đoạn nếu muốn),
        "góc vuông tại B" thì ids là right_angle đó, "tam giác ABC" thì polygon. Chỉ dùng id đã show.
-  Hình phải xuất hiện dần theo lời giảng.
+  Hình phải xuất hiện dần theo lời giảng. THỨ TỰ LỜI GIẢNG khớp thứ tự vẽ: nói tới hình trước ("Ta vẽ tam giác A B C"), rồi mới nói ký hiệu
+  ("có A B bằng A C nên ta đánh dấu hai cạnh bằng nhau", "góc A vuông"); không nhắc ký hiệu khi hình chứa nó chưa được nói tới.
+  Lời giảng nói đến đâu hình hiện đến đó, diễn đạt tự nhiên, sinh động (hỏi đố, dẫn dắt) chứ không đọc khô từng ký hiệu.
   ĐẠI SỐ (mọi bài thu gọn, rút gọn, phân tích đa thức, giải phương trình, biến đổi biểu thức, ở MỌI bài trong đề): đến bước cần quy tắc (bỏ ngoặc, quy tắc dấu, hằng đẳng thức, nhóm hạng tử đồng dạng...)
        thì cảnh đó đặt pin "ghi_nho" với pin_text là QUY TẮC (tối đa 18 chữ, không công thức, ví dụ "Trước ngoặc có dấu trừ thì đổi dấu mọi hạng tử
        trong ngoặc") và áp dụng ngay quy tắc đó trong cùng cảnh. Trình bày như bài làm của học sinh, mỗi dòng một công đoạn:

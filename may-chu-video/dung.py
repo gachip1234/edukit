@@ -13,7 +13,7 @@ from manim import *
 sys.path.insert(0, str(Path(__file__).parent))
 from hieu_ung import (PINS, border, chime, curtain, drop_out, flicker, flower, neon, ornament, pin_in,  # noqa: E402
                       pin_note, slide_out, sparkle, upper, whoosh)
-from common import draw_time, read_options, show_plan, cue_time  # noqa: E402
+from common import draw_sequence, read_options, show_plan, cue_time  # noqa: E402
 from minh_hoa import Visuals  # noqa: E402
 
 JOB = os.environ["JOB"]
@@ -40,6 +40,7 @@ if not (STICKERS / "chao.png").exists():  # linh thú chưa có bộ ảnh thì 
     print(f"CẢNH BÁO: thiếu ảnh linh thú '{MASCOT}', dùng cú.", file=sys.stderr, flush=True)
     MASCOT = "cu"
     STICKERS = Path(__file__).parent / "assets" / "stickers"
+SUB_PART = re.compile(r"\s*(Câu|Bài|Ý)\b", re.I)  # tiêu đề câu/ý nhỏ: đổi nhẹ, không lật trang
 OWL_AT = np.array([-5.6, -2.95, 0])
 FACING = {"cu": -1, "meo": -1, "cao": -1, "gau": 1, "tho": -1}  # ảnh gốc của từng linh thú nhìn về bên nào
 OWL_H = 1.4  # cú nhỏ gọn, đi dạo quanh góc dưới bên trái
@@ -230,22 +231,33 @@ class Video(Scene):
 
             # ---- sang phần mới: lật trang, dọn sạch chữ cũ rồi mới giảng tiếp
             if new_part:
+                # chỉ phần lớn (Mở đầu, Đề bài, Tổng kết...) mới lật trang; chuyển giữa các câu/ý thì đổi tiêu đề nhẹ nhàng
+                soft = SUB_PART.match(sc["part"]) and SUB_PART.match(part or "") and started
                 part = sc["part"]
-                sheets = self.cover_in(part)
+                sheets = None if soft else self.cover_in(part)
                 old = [m for m in (intro, underline, header, frame, board, note) if m is not None]
-                self.remove(*old, *self.talk)
+                if soft:
+                    gone = [m for m in (*old, *self.talk) if m is not header]
+                    new_head = self.header(part)
+                    self.play(FadeOut(Group(*gone, header)), run_time=0.4)
+                    self.play(FadeIn(new_head, shift=RIGHT * 0.2), run_time=0.3)
+                    self.remove(*old, *self.talk, header)
+                    header = new_head
+                else:
+                    self.remove(*old, *self.talk)
                 if len(board):
                     self.remove(*board)
                 self.talk, note, frame, frame_key, board, cursor = Group(), None, None, None, VGroup(), None
                 if stage_key is None and len(stage):  # tranh ở trang chào không theo sang trang sau
                     self.remove(stage, *stage)
                     stage = Group()
-                if not started:
-                    started = True
-                    self.add(title, under_title, *([divider] if SPLIT else []))
-                header = self.header(part)
-                self.add(header)
-                self.cover_out(sheets)
+                if not soft:
+                    if not started:
+                        started = True
+                        self.add(title, under_title, *([divider] if SPLIT else []))
+                    header = self.header(part)
+                    self.add(header)
+                    self.cover_out(sheets)
 
             start = self.renderer.time
             self.add_sound(au["file"])
@@ -389,16 +401,16 @@ class Video(Scene):
 
             # ---- vẽ hình theo đúng trình tự
             # chờ giọng đọc nhắc tới rồi mới vẽ
-            new = sorted(((draw_time(self.objs[o], sc["say"], au["dur"], sc.get("cues") or []), k, o)
-                          for k, o in enumerate(plan[i]) if o not in shown))
+            order = lambda: [(t, k, o) for t, _, k, o in draw_sequence(
+                self.objs, [o for o in plan[i] if o not in shown], sc["say"], au["dur"], sc.get("cues") or [])]
+            new = order()
             if choice_quiz and HAS_FIG:
                 gone = not rows and not opening  # cảnh tổng kết: dọn hình câu cuối
                 if (sc.get("question") and sc["question"] != self.group) or (gone and self.group is not None):
                     used += self.clear_figure()  # hình câu sau thay hình câu trước, không vẽ đè
                     shown.clear()
                     self.use_group(sc["question"] if sc.get("question") else None)
-                    new = sorted(((draw_time(self.objs[o], sc["say"], au["dur"], sc.get("cues") or []), k, o)
-                                  for k, o in enumerate(plan[i]) if o not in shown))
+                    new = order()
             for at, _, oid in new:
                 wait = start + at - self.renderer.time
                 if wait > 0.04:
