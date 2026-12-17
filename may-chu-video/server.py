@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 
 import han_muc
 from tinh import check_math
-from server_voices import VOICES
+from server_voices import MASCOTS, VOICES
 
 HERE = Path(__file__).parent
 DATA = Path(os.environ.get("DATA_DIR", HERE / "data")).resolve()
@@ -292,7 +292,7 @@ def view(job_id, meta, full=False):
     out = {k: meta.get(k) for k in ("status", "step", "title", "created", "error", "warning", "drive_url", "group", "label", "part", "merged")}
     out["id"] = job_id
     opts = read_json(JOBS / job_id / "options.json", {})
-    out["voice"], out["style"] = opts.get("voice", ""), opts.get("style", "")
+    out["voice"], out["style"], out["mascot"] = opts.get("voice", ""), opts.get("style", ""), opts.get("mascot", "cu")
     out["eta"] = eta(job_id)
     if meta["status"] == "xong" and (JOBS / job_id / "video.mp4").exists():  # tệp có thể đã được dọn
         expires = int(time.time()) + 3600
@@ -306,7 +306,7 @@ def view(job_id, meta, full=False):
 
 @app.get("/config")
 def config():
-    return {"client_id": CLIENT_ID, "voices": VOICES, "estimate": stats(), "quota": han_muc.LIMITS}
+    return {"client_id": CLIENT_ID, "voices": VOICES, "mascots": MASCOTS, "estimate": stats(), "quota": han_muc.LIMITS}
 
 
 @app.get("/me")
@@ -328,6 +328,7 @@ class NewJob(BaseModel):
     problem: str = Field(min_length=15, max_length=9000)
     voice: str
     style: str = Field("", max_length=300)
+    mascot: str = "cu"
     seq: Seq | None = None
 
 
@@ -358,13 +359,15 @@ def extract(file: UploadFile = File(...), user=Depends(current_user)):
 def create(body: NewJob, user=Depends(current_user)):
     if body.voice not in {v["id"] for v in VOICES}:
         raise HTTPException(422, "Giọng đọc không hợp lệ.")
+    if body.mascot not in {m["id"] for m in MASCOTS}:
+        raise HTTPException(422, "Linh thú không hợp lệ.")
     with lock:
         charged = charge(user, "soan")
         job_id = secrets.token_hex(8)
         job = JOBS / job_id
         job.mkdir()
         (job / "de_bai.txt").write_text(body.problem, encoding="utf-8")
-        write_json(job / "options.json", {"voice": body.voice, "style": body.style,
+        write_json(job / "options.json", {"voice": body.voice, "style": body.style, "mascot": body.mascot,
                                           **({"seq": body.seq.model_dump()} if body.seq else {})})
         write_json(job / "job.json", {"owner": user["email"], "title": body.problem[:200], "status": "",
                                       "group": body.seq.group if body.seq else "", "label": body.seq.label if body.seq else "",

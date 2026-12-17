@@ -47,8 +47,10 @@ def pin_note(kind, text, label, at, width):
     head = VGroup(icon(symbol), label(r"\textbf{" + heading + "}", 30, INK)).arrange(RIGHT, buff=0.14)
     parts = [head]
     text = "".join(c for c in text if c not in "\\^$&_{}~").strip()
-    if text:
-        parts.append(label(text, 26, INK))
+    if text:  # quy tắc dài thì xuống dòng trong khung, chữ nhỏ hơn một chút
+        size = 26 if len(text) <= 24 else 22
+        cm = (width - 0.45) * 1.12 * 32 / size
+        parts.append(label(r"\parbox{" + f"{cm:.1f}" + r"cm}{\centering " + text + "}", size, INK))
     body = VGroup(*parts).arrange(DOWN, buff=0.14)
     if body.width > width - 0.25:
         body.scale_to_fit_width(width - 0.25)

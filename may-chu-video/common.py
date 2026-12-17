@@ -239,12 +239,19 @@ def check_measures(fig, pts):
     return errors
 
 
+MASCOT_NAMES = {"cu": "Cú", "meo": "Mèo", "cao": "Cáo", "gau": "Gấu Trúc", "tho": "Thỏ"}
+
+
+def mascot_name(options):
+    return MASCOT_NAMES.get((options or {}).get("mascot") or "cu", "Cú")
+
+
 FEMALE = {"Sulafat", "Kore", "Aoede", "Leda", "Zephyr"}  # giọng nữ: xưng cô
 
 
 def address(text, female):
     """Đổi cách xưng của người giảng cho đúng giới giọng đọc. Giữ nguyên tên người trong đề ("thầy Minh", "cô Lan")."""
-    name = r"(?!\s+(?!Cú)[A-ZĐÂ])"
+    name = r"(?!\s+(?!(?:Cú|Mèo|Cáo|Gấu|Thỏ)\b)[A-ZĐÂ])"
     if female:
         return re.sub(r"\b([Tt])hầy\b(?!\s*(?:/|cô\b))" + name,
                       lambda m: "Cô" if m[1] == "T" else "cô", text)

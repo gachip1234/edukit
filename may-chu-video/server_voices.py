@@ -10,3 +10,12 @@ VOICES = [
     {"id": "Leda", "label": "Cô trẻ trung (nữ)"},
     {"id": "Zephyr", "label": "Cô tươi sáng (nữ)"},
 ]
+
+# linh thú dẫn lời: id trùng tên thư mục trong assets/stickers (cú là bộ gốc nằm ngay trong stickers)
+MASCOTS = [
+    {"id": "cu", "label": "Cú", "name": "Cú"},
+    {"id": "meo", "label": "Mèo", "name": "Mèo"},
+    {"id": "cao", "label": "Cáo", "name": "Cáo"},
+    {"id": "gau", "label": "Gấu trúc", "name": "Gấu Trúc"},
+    {"id": "tho", "label": "Thỏ", "name": "Thỏ"},
+]

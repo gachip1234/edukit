@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from google.genai import types
 
-from common import FEMALE, read_options, spell
+from common import FEMALE, mascot_name, read_options, spell
 from goi_google import generate, make_client
 
 VOICE = os.environ.get("TTS_VOICE", "Puck")
@@ -23,10 +23,10 @@ MOODS = {"hao_hung": "hào hứng, tràn năng lượng", "vui_nhon": "tinh ngh�
          "am_ap": "ấm áp, thân thiện"}
 
 
-def lead_for(voice, style):
-    """Lời chỉ dẫn cho máy đọc theo giọng và phong cách."""
+def lead_for(voice, style, name="Cú"):
+    """Lời chỉ dẫn cho máy đọc theo giọng, phong cách và tên linh thú."""
     lead = CUSTOM.format(style=style.strip()) if style.strip() else STYLE
-    return lead.replace("thầy Cú", "cô Cú") if voice in FEMALE else lead
+    return lead.replace("thầy Cú", f"{'cô' if voice in FEMALE else 'thầy'} {name}")
 
 
 def main():
@@ -35,7 +35,8 @@ def main():
     os.makedirs(f"{out}/audio", exist_ok=True)
     opt = read_options(out)
     voice = opt.get("voice") or VOICE
-    lead = lead_for(voice, opt.get("style", ""))
+    name = mascot_name(opt)
+    lead = lead_for(voice, opt.get("style", ""), name)
     client = make_client()
     cfg = types.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=types.SpeechConfig(
         voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice))))
@@ -62,7 +63,7 @@ def main():
                 except Exception as e:
                     print(f"  {scene['id']} lỗi: {str(e)[:150]}", flush=True)
                     # phong cách giáo viên nhập có thể bị Google chặn: quay về giọng mặc định cho đoạn này
-                    prompt = f"{lead_for(voice, '')}{MOODS['am_ap']}.\n\nLời thoại: {text}"
+                    prompt = f"{lead_for(voice, '', name)}{MOODS['am_ap']}.\n\nLời thoại: {text}"
                     continue
                 d = len(pcm) / 48000  # 24 kHz, 16 bit, 1 kênh
                 score = 0 if lo <= d <= hi else min(abs(d - lo), abs(d - hi))

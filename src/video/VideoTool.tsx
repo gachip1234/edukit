@@ -42,6 +42,7 @@ export default function VideoTool() {
   const [list, setList] = useState<Problem[]>([]) // đề nhiều bài: chọn bài rồi mỗi bài một video
   const [editing, setEditing] = useState(-1) // bài đang sửa trong danh sách
   const [voice, setVoice] = useState('Puck')
+  const [mascot, setMascot] = useState('cu')
   const [style, setStyle] = useState('')
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -189,7 +190,7 @@ export default function VideoTool() {
         const names = list.length ? chosen.map((item) => item.label) : texts.map((_, i) => `Bài ${i + 1}`)
         for (const [i, text] of texts.entries()) {
           const seq = texts.length > 1 ? { group, i: i + 1, n: texts.length, label: names[i], prev: names[i - 1] ?? '', next: names[i + 1] ?? '' } : undefined
-          const created = await call<Job>('/jobs', 'POST', { problem: text, voice, style, seq })
+          const created = await call<Job>('/jobs', 'POST', { problem: text, voice, style, mascot, seq })
           first ??= created
           sent += 1
           if (list.length) setList((old) => old.map((item) => (item.text === text ? { ...item, on: false } : item)))
@@ -456,11 +457,28 @@ export default function VideoTool() {
                     maxLength={300}
                     value={style}
                     onChange={(e) => setStyle(e.target.value)}
-                    placeholder="Để trống là thầy Cú vui nhộn"
+                    placeholder="Để trống là thầy/cô linh thú vui nhộn"
                   />
                 </label>
               </div>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <fieldset className="mt-4">
+                <legend className="text-sm font-semibold">Linh thú dẫn lời</legend>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(config?.mascots ?? []).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={mascot === m.id}
+                      className={`btn flex min-h-11 items-center gap-2 rounded-2xl py-1 pr-3 pl-1.5 text-sm font-semibold ${mascot === m.id ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-500/30' : 'bg-white'}`}
+                      onClick={() => setMascot(m.id)}
+                    >
+                      <img src={`${import.meta.env.BASE_URL}linhthu/${m.id}.png`} alt="" className="size-9 object-contain" />
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="mt-3 flex flex-wrap gap-2">
                 {STYLE_PRESETS.map((preset) => (
                   <button
                     key={preset.label}

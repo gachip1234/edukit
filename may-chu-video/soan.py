@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from tinh import check_math
-from common import FEMALE, complete_measures, check_figure, complete_ticks, prune_facts, read_options
+from common import FEMALE, complete_measures, check_figure, complete_ticks, mascot_name, prune_facts, read_options
 from goi_google import generate, make_client
 
 MODEL = os.environ.get("LLM_MODEL", "gemini-3.1-pro-preview")
@@ -173,11 +173,14 @@ Các cảnh không giải câu nào thì question="".
 - scenes: 10 đến 22 cảnh, mỗi cảnh một ý (đề trắc nghiệm nhiều câu: theo hướng dẫn riêng bên dưới).
   part: tiêu đề phần ("Mở đầu", "Đề bài", "Câu a", "Câu b", "Tổng kết").
   say: lời giảng để máy đọc, KHÔNG có ký hiệu hay công thức, viết như đọc: "tam giác A B C", "A B bằng sáu xăng ti mét",
-       "B C bình phương". Tối đa 45 chữ. Giọng thầy Cú HÀI HƯỚC, VUI NHỘN, giàu cảm xúc:
+       "B C bình phương". Tối đa 45 chữ. Giọng thầy/cô linh thú HÀI HƯỚC, VUI NHỘN, giàu cảm xúc:
        cảm thán ("Ôi chà!", "Khoan khoan!", "Tèn ten!", "Hehe"), hỏi đố rồi mới trả lời, ví von dí dỏm gần gũi học trò,
        khen ngợi động viên. Đùa nhẹ, lành mạnh, không lấn át và không làm sai nội dung toán.
   subtitle: cùng nội dung với say nhưng viết bằng ký hiệu thường (ABC, 6 cm, BC²), không dùng LaTeX.
-  board: 0 đến 3 dòng NGẮN ghi lên bảng ở cảnh đó (chỉ dòng mới). Mỗi dòng là LaTeX chế độ văn bản,
+  board: 0 đến 3 dòng NGẮN ghi lên bảng ở cảnh đó (chỉ dòng mới). Một dòng có thể gồm nhiều BƯỚC BIẾN ĐỔI TUẦN TỰ
+       trên CÙNG MỘT dòng, ngăn cách bằng " || " (ví dụ "$A=(2x+1)-(x-3)$ || $A=2x+1-(x-3)$ || $A=2x+1-x+3$"): dòng được viết ra với bước đầu rồi
+       biến đổi tại chỗ sang bước sau, mỗi bước được nhấn mạnh; lời giảng nói lần lượt từng bước theo đúng thứ tự đó. Dòng xong thì được GIỮ LẠI
+       trên bảng và dòng kế tiếp xuống hàng, đúng như học sinh trình bày lời giải trong bài làm (mỗi dòng đủ vế trái, có logic). Mỗi dòng là LaTeX chế độ văn bản,
        công thức trong $...$, tiếng Việt có dấu viết trực tiếp, không dùng emoji, không dùng ký tự Unicode toán học,
        không xuống dòng bằng \\.
   show: id các đối tượng hình bắt đầu xuất hiện ở cảnh này. highlight: luôn để [].
@@ -186,10 +189,16 @@ Các cảnh không giải câu nào thì question="".
        ids = id các đối tượng đang được nhắc tới, ví dụ "A B bằng C D" thì ids là CẢ HAI ticks (và hai đoạn nếu muốn),
        "góc vuông tại B" thì ids là right_angle đó, "tam giác ABC" thì polygon. Chỉ dùng id đã show.
   Hình phải xuất hiện dần theo lời giảng.
+  ĐẠI SỐ (mọi bài thu gọn, rút gọn, phân tích đa thức, giải phương trình, biến đổi biểu thức, ở MỌI bài trong đề): đến bước cần quy tắc (bỏ ngoặc, quy tắc dấu, hằng đẳng thức, nhóm hạng tử đồng dạng...)
+       thì cảnh đó đặt pin "ghi_nho" với pin_text là QUY TẮC (tối đa 18 chữ, không công thức, ví dụ "Trước ngoặc có dấu trừ thì đổi dấu mọi hạng tử
+       trong ngoặc") và áp dụng ngay quy tắc đó trong cùng cảnh. Trình bày như bài làm của học sinh, mỗi dòng một công đoạn:
+       Ví dụ thu gọn đa thức: dòng 1: viết lại đề (biểu thức cần thu gọn); dòng 2: BỎ NGOẶC, viết lại biểu thức rồi bỏ lần lượt ngoặc thứ nhất, đến ngoặc thứ hai
+       trên cùng dòng đó (các bước nối bằng " || "); dòng 3: NHÓM HẠNG TỬ ĐỒNG DẠNG, cũng tuần tự trên cùng một dòng (nhóm lại, rồi cộng trừ từng nhóm).
+       Bài khác cũng làm đúng quy trình này: mỗi công đoạn một dòng, trong dòng thì các bước tuần tự, quy tắc dùng ở đâu thì ghim ở cảnh đó. Lời giảng đi đúng theo thứ tự đó (có thể chia thành 2 đến 3 cảnh liên tiếp, mỗi cảnh một công đoạn, bảng giữ nguyên các dòng trước).
   CÁC PHÉP TÍNH TƯƠNG TỰ (cùng dạng, cùng cách làm, ví dụ tính nhiều biểu thức hay nhiều cạnh theo cùng một công thức):
        gộp thành MỘT bước hướng dẫn chung: nêu cách làm một lần, rồi ghi kết quả từng phép lên bảng (tối đa 3 dòng), không lặp lại
        lời giảng cho từng phép. Mỗi cảnh là một bước giải rõ ràng; dòng board mới sẽ được nhấn mạnh (sáng chữ, phóng to rồi trả lại).
-  mood: cảm xúc giọng đọc của cảnh. sticker: tư thế cú thầy giáo hợp với cảnh (cảnh đầu "chao", cảnh cuối "tam_biet",
+  mood: cảm xúc giọng đọc của cảnh. sticker: tư thế linh thú thầy/cô giáo hợp với cảnh (cảnh đầu "chao", cảnh cuối "tam_biet",
        ra đáp số "tuyet_voi", lưu ý lỗi hay sai "chu_y"). bubble: câu cảm thán trong bong bóng thoại, tối đa 4 chữ
        tiếng Việt thường (không công thức, không emoji), để chuỗi rỗng nếu không cần.
   focus: bài thực tế có visuals: id các hình (picture, solid) hoặc thẻ số liệu (facts) mà lời giảng của cảnh đang nhắc tới, để hình
@@ -211,7 +220,7 @@ Các cảnh không giải câu nào thì question="".
          sáng; giữ nguyên danh sách ở mọi cảnh còn đang nói về chúng.
 - pin: giấy ghim nhắc bài, dùng cho mọi bài, CHỈ 2 đến 4 cảnh đáng nhớ nhất, cảnh khác để "". Giá trị:
        "chu_y" (lỗi hay sai), "ghi_nho" (công thức, quy tắc), "phat_hien" (chìa khóa lời giải), "meo" (cách làm
-       nhanh), "dap_so" (kết quả). pin_text: tối đa 6 chữ tiếng Việt thường, không công thức, không ký hiệu.
+       nhanh), "dap_so" (kết quả). pin_text: tối đa 6 chữ tiếng Việt thường, không công thức, không ký hiệu (riêng pin "ghi_nho" nêu quy tắc thì tối đa 18 chữ).
   Cảnh tổng kết: board ghi 2 đến 3 dòng chốt kiến thức và đáp số.
 """
 
@@ -288,7 +297,7 @@ def main():
     female = read_options(out).get("voice") in FEMALE
     me, other = ("cô", "thầy") if female else ("thầy", "cô")
     prompt += (f"\nXƯNG HÔ (bắt buộc, ưu tiên hơn mọi mô tả ở trên): người giảng là {'CÔ giáo' if female else 'THẦY giáo'}, "
-               f"trong say, subtitle và bubble luôn xưng \"{me}\" (ví dụ \"{me} Cú\"), không bao giờ tự xưng \"{other}\".\n")
+               f"trong say, subtitle và bubble luôn xưng \"{me}\" (ví dụ \"{me} {mascot_name(read_options(out))}\"), không bao giờ tự xưng \"{other}\".\n")
     seq = read_options(out).get("seq")
     if seq:
         prompt += sequence_note(seq)

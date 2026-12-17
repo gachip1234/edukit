@@ -13,7 +13,7 @@ from manim import *
 sys.path.insert(0, str(Path(__file__).parent))
 from hieu_ung import (PINS, border, chime, curtain, drop_out, flicker, flower, neon, ornament, pin_in,  # noqa: E402
                       pin_note, slide_out, sparkle, upper, whoosh)
-from common import draw_time, show_plan, cue_time  # noqa: E402
+from common import draw_time, read_options, show_plan, cue_time  # noqa: E402
 from minh_hoa import Visuals  # noqa: E402
 
 JOB = os.environ["JOB"]
@@ -34,7 +34,10 @@ BANNED = ("\\input", "\\include", "\\write", "\\open", "\\read", "\\usepackage",
 
 HAS_FIG = bool(SCRIPT["figure"]["points"])
 SPLIT = HAS_FIG or any((SCRIPT.get("visuals") or {}).values())  # có hình bên trái thì chữ ở nửa phải
-STICKERS = Path(__file__).parent / "assets" / "stickers"
+MASCOT = read_options(JOB).get("mascot") or "cu"
+STICKERS = Path(__file__).parent / "assets" / "stickers" / ("" if MASCOT == "cu" else MASCOT)
+if not (STICKERS / "chao.png").exists():  # linh thú chưa có bộ ảnh thì dùng cú
+    STICKERS = Path(__file__).parent / "assets" / "stickers"
 OWL_AT = np.array([-5.6, -2.95, 0])
 OWL_H = 1.4  # cú nhỏ gọn, đi dạo quanh góc dưới bên trái
 BUBBLE_AT = np.array([-3.6, -2.55, 0]) if SPLIT else np.array([-5.7, -1.45, 0])
@@ -404,19 +407,36 @@ class Video(Scene):
                     glows.add(*old)
 
             for line in sc["board"]:
-                m = para(line, 32)
-                if cursor - m.height < BOARD_BOTTOM and len(board):
+                # "a || b || c": MỘT dòng biến đổi tại chỗ từ a sang b rồi c; dòng xong thì giữ lại, dòng kế tiếp xuống hàng dưới
+                stages = [para(part.strip(), 32) for part in line.split("||") if part.strip()] or [para(line, 32)]
+                m = stages[0]
+                tall = max(s_.height for s_ in stages)
+                if cursor - tall < BOARD_BOTTOM and len(board):
                     self.play(slide_out(board), run_time=0.45)
                     used += 0.45
                     board, cursor = VGroup(), top
                 m.move_to([BOARD_X, cursor, 0], aligned_edge=UL)
-                cursor -= m.height + 0.28
+                cursor -= tall + 0.28
                 board.add(m)
                 self.play(FadeIn(m, shift=RIGHT * 0.2), run_time=0.8)
                 used += 0.8
                 if self.renderer.time - start < au["dur"] - 1.0:  # mỗi bước giải được nhấn mạnh: sáng chữ, phóng nhẹ rồi trả lại
                     self.play(Indicate(m, scale_factor=1.1, color=GOLD_K, run_time=1.4), run_time=1.4)
                     used += 1.4
+                for k, nxt in enumerate(stages[1:], 1):  # các bước tiếp theo của dòng, rải đều theo lời giảng
+                    at = start + au["dur"] * (0.3 + 0.55 * k / len(stages))
+                    if at - self.renderer.time > 0.04:
+                        self.wait(at - self.renderer.time)
+                    nxt.move_to(m.get_corner(UL), aligned_edge=UL)  # biến đổi ngay trên dòng đó
+                    self.add_sound(self.pop)
+                    self.play(ReplacementTransform(m, nxt), run_time=0.8)
+                    board.remove(m)
+                    board.add(nxt)
+                    m = nxt
+                    used += 0.8
+                    if self.renderer.time - start < au["dur"] - 0.8:
+                        self.play(Indicate(m, scale_factor=1.1, color=GOLD_K, run_time=1.4), run_time=1.4)
+                        used += 1.4
 
             if sc["sticker"] == "tuyet_voi" and sc["board"]:  # đóng khung neon cho kết quả
                 box = neon(SurroundingRectangle(board[-1], buff=0.12, corner_radius=0.1), GOLD_K, 0.7)
@@ -523,6 +543,10 @@ class Video(Scene):
             safe(t), tex_template=TPL, font_size=size, color=color), PIN_AT, PIN_W)
         self.add_sound(self.pop)
         self.play(pin_in(note), run_time=0.55)
+        if kind in ("ghi_nho", "chu_y", "meo", "phat_hien"):  # quy tắc cần nhớ: giấy rung lắc và sáng lên gây chú ý
+            self.play(Wiggle(note, scale_value=1.12, rotation_angle=0.05 * TAU, n_wiggles=5, run_time=1.3),
+                      Indicate(note, scale_factor=1.0, color="#FFFFFF", run_time=1.3), run_time=1.3)
+            return note, 1.85
         return note, 0.55
 
     # ---------------------------------------------------------- cú thầy giáo
@@ -554,6 +578,7 @@ class Video(Scene):
     def bob(self, owl):
         """Cú nhún nhảy nhẹ cho sinh động."""
         t = [0.0]
+        last = [OWL_AT[0], 1]  # vị trí ngang lần trước, hướng đang nhìn (1 = sang phải, như ảnh gốc)
 
         def move(m, dt):
             t[0] += dt
@@ -561,6 +586,10 @@ class Video(Scene):
             x = 0.5 * np.sin(0.75 * t[0])
             y = 0.06 * abs(np.sin(5 * t[0])) + 0.1 * max(np.sin(0.9 * t[0] + 1.0), 0) ** 6 + 0.12 * np.sin(0.4 * t[0])
             m.move_to(OWL_AT + np.array([x, y, 0]))
+            heading = 1 if np.cos(0.75 * t[0]) >= 0 else -1  # đi sang phải hay sang trái
+            if heading != last[1]:  # đổi hướng thì quay đầu theo
+                m.flip(UP)
+                last[1] = heading
 
         owl.add_updater(move)
 
