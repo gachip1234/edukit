@@ -1,4 +1,4 @@
-import { Download, LogIn, Mic, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
+import { Download, LogIn, Mic, RotateCcw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API, call, setToken, upload, type Config, type Job, type Scene, type User } from './api'
 import MathText from './MathText'
@@ -53,6 +53,7 @@ export default function VideoTool() {
   const [picked, setPicked] = useState<string[]>([]) // video đã xong được chọn để ghép
   const googleButton = useRef<HTMLDivElement>(null)
   const [loginOpen, setLoginOpen] = useState(true)
+  const [redoing, setRedoing] = useState<Job | null>(null) // bài đang chờ xác nhận soạn lại
   const [asking, setAsking] = useState<{ ids: string[]; what: string } | null>(null) // bài đang chờ xác nhận xóa
   const jobBox = useRef<HTMLDivElement>(null)
   const loaded = useRef('') // mã việc đang sửa lời giải, để không ghi đè khi hỏi lại trạng thái
@@ -237,6 +238,16 @@ export default function VideoTool() {
     })
   }
 
+  const redo = (item: Job) =>
+    run(async () => {
+      setRedoing(null)
+      loaded.current = ''
+      setScenes([])
+      show(await call<Job>(`/jobs/${item.id}/resoan`, 'POST'))
+      await refresh()
+      reveal()
+    })
+
   const mergeJobs = (ids: string[]) =>
     run(async () => {
       const created = await call<{ id: string }>('/merge', 'POST', { jobs: ids })
@@ -279,6 +290,17 @@ export default function VideoTool() {
           <span className="text-xs text-slate-400">{item.created.slice(5)}</span>
         </span>
       </button>
+      {!RUNNING.includes(item.status) && !item.merged && (
+        <button
+          type="button"
+          className="btn mt-2 flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-400 hover:text-blue-600"
+          onClick={() => (item.status === 'cho_duyet' ? void redo(item) : setRedoing(item))}
+          aria-label={`Soạn lại lời giải: ${item.label || item.title}`}
+          title="Soạn lại lời giải bài này"
+        >
+          <RotateCcw size={16} />
+        </button>
+      )}
       {!RUNNING.includes(item.status) && (
         <button
           type="button"
@@ -316,6 +338,19 @@ export default function VideoTool() {
         <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-400">
           <ShieldCheck size={14} /> Chỉ dùng email để nhận diện tài khoản.
         </p>
+      </Modal>
+      <Modal open={!!redoing} onClose={() => setRedoing(null)} title="Soạn lại lời giải bài này?" icon={RotateCcw}>
+        <p className="text-sm text-slate-600">
+          Máy sẽ soạn lại lời giải từ đề đã lưu, <b>không cần tải lại đề</b>. Giọng đọc, phong cách và linh thú giữ nguyên. Video và lời giải đã sửa của bài này sẽ bị thay thế, và tính một lượt soạn.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className={secondary} onClick={() => setRedoing(null)}>
+            Giữ lại
+          </button>
+          <button type="button" className={primary} onClick={() => redoing && void redo(redoing)}>
+            <RotateCcw size={16} className="mr-2" /> Soạn lại
+          </button>
+        </div>
       </Modal>
       <Modal open={!!asking} onClose={() => setAsking(null)} title="Xóa bài đã chọn?" icon={Trash2} tone="red">
         <p className="text-sm text-slate-600">

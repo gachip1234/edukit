@@ -410,6 +410,24 @@ def delete_job(job_id: str, user=Depends(current_user)):
     return {"ok": True}
 
 
+@app.post("/jobs/{job_id}/resoan")
+def resoan(job_id: str, user=Depends(current_user)):
+    """Soạn lại lời giải của MỘT bài từ chính đề đã lưu (không cần tải lại đề). Giọng, phong cách, linh thú giữ nguyên."""
+    meta = load(job_id, user)
+    if meta["status"] not in ("cho_duyet", "xong", "loi") or meta.get("merged"):
+        raise HTTPException(409, "Bài này chưa soạn lại được lúc này.")
+    if not (JOBS / job_id / "de_bai.txt").exists():
+        raise HTTPException(409, "Không còn đề gốc của bài này, hãy tạo lại bài.")
+    with lock:
+        update(job_id, charged=charge(user, "soan"), drive_url="", warning="")
+        for name in ("video.mp4", "video.srt", "soat.json"):  # video cũ ứng với lời giải cũ
+            (JOBS / job_id / name).unlink(missing_ok=True)
+        for folder in ("audio", "media"):
+            shutil.rmtree(JOBS / job_id / folder, ignore_errors=True)
+        enqueue(job_id, "soan")
+    return view(job_id, read_json(JOBS / job_id / "job.json"))
+
+
 class SceneEdit(BaseModel):
     say: str = Field(min_length=1, max_length=1500)
     subtitle: str = Field(max_length=1500)
