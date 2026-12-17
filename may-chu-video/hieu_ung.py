@@ -153,6 +153,25 @@ def chime(path, volume=0.18):
     return write_wav(path, sound / np.abs(sound).max() * volume)
 
 
+def sparkle(path, volume=0.12):
+    """Chuỗi nốt nhỏ lấp lánh đi lên, êm tai, báo kết quả đúng."""
+    dur = 1.1
+    t = np.linspace(0, dur, int(44100 * dur), endpoint=False)
+    sound = np.zeros_like(t)
+    for start, freq in ((0.0, 1046.5), (0.09, 1318.5), (0.18, 1568.0), (0.29, 2093.0)):
+        late = np.clip(t - start, 0, None)
+        sound += (np.sin(2 * np.pi * freq * late) + 0.3 * np.sin(4 * np.pi * freq * late)) * np.exp(-5.5 * late) * (t >= start)
+    return write_wav(path, sound / np.abs(sound).max() * volume)
+
+
+def flower(color, radius=0.12):
+    """Bông hoa nhỏ năm cánh, nhụy vàng."""
+    petals = VGroup(*[Circle(radius * 0.55, stroke_width=0, fill_color=color, fill_opacity=1)
+                      .move_to(radius * 0.62 * np.array([np.cos(a), np.sin(a), 0]))
+                      for a in np.arange(5) * TAU / 5 + PI / 2])
+    return VGroup(petals, Dot(radius=radius * 0.3, color="#FFD54A")).set_z_index(8)
+
+
 def write_wav(path, data):
     with wave.open(path, "wb") as w:
         w.setnchannels(1)

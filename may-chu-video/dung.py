@@ -11,8 +11,8 @@ import numpy as np
 from manim import *
 
 sys.path.insert(0, str(Path(__file__).parent))
-from hieu_ung import (PINS, border, chime, curtain, drop_out, flicker, neon, ornament, pin_in, pin_note,  # noqa: E402
-                      slide_out, upper, whoosh)
+from hieu_ung import (PINS, border, chime, curtain, drop_out, flicker, flower, neon, ornament, pin_in,  # noqa: E402
+                      pin_note, slide_out, sparkle, upper, whoosh)
 from common import draw_time, show_plan, cue_time  # noqa: E402
 from minh_hoa import Visuals  # noqa: E402
 
@@ -61,16 +61,77 @@ def para(s, size, color=WHITE, width=BOARD_W):
     return m
 
 
+CHOICE_COLORS = {"A": "#6FA8FF", "B": "#4ECDC4", "C": "#FFC857", "D": "#FF7F6B"}
+RIGHT_GREEN = "#5BE37D"
+
+
+def split_choices(text):
+    """Tách câu trắc nghiệm thành (đề, [(chữ cái, nội dung)]). Không có phương án A, B, ... liên tiếp thì trả danh sách rỗng."""
+    found, want, last = [], "A", 0
+    for m in re.finditer(r"(?:^|(?<=\s))([A-D])[.)]\s+", text):
+        if m.group(1) == want and m.start() >= last:
+            found.append(m)
+            want, last = chr(ord(want) + 1), m.end()
+    if len(found) < 2:
+        return text, []
+    options = [(m.group(1), text[m.end():(found[i + 1].start() if i + 1 < len(found) else len(text))].strip())
+               for i, m in enumerate(found)]
+    return text[:found[0].start()].strip(), options
+
+
+def choice_grid(options, size, width):
+    """Mỗi phương án một ô riêng có huy hiệu chữ cái; ngắn thì xếp hai cột, dài thì một cột. Trả về (nhóm, {chữ: ô})."""
+    cols = 2 if max(len(c) for _, c in options) <= 26 and len(options) > 2 else 1
+    gap = 0.18
+    col_w = (width - gap * (cols - 1)) / cols
+    pills = {}
+    cells = []
+    for letter, content in options:
+        color = CHOICE_COLORS.get(letter, SKY)
+        text = para(content, size, WHITE, col_w - 0.85)
+        badge = VGroup(Circle(0.2, stroke_width=0, fill_color=color, fill_opacity=1),
+                       Tex(r"\textbf{" + letter + "}", tex_template=TPL, font_size=26, color="#0d1726"))
+        badge[1].move_to(badge[0])
+        cells.append((letter, color, badge, text))
+    rows = [cells[i:i + cols] for i in range(0, len(cells), cols)]
+    layout = VGroup()
+    for row in rows:
+        height = max(max(t.height for _, _, _, t in row) + 0.3, 0.62)
+        line = VGroup()
+        for letter, color, badge, text in row:
+            rect = RoundedRectangle(width=col_w, height=height, corner_radius=0.14, stroke_color=color, stroke_width=2,
+                                    fill_color=color, fill_opacity=0.10)
+            pill = VGroup(rect, badge.move_to(rect.get_left() + np.array([0.36, 0, 0])), text)
+            text.move_to(rect.get_left() + np.array([0.7 + text.width / 2, 0, 0]))
+            pills[letter] = pill
+            line.add(pill)
+        line.arrange(RIGHT, buff=gap)
+        layout.add(line)
+    layout.arrange(DOWN, buff=gap, aligned_edge=LEFT)
+    return layout, pills
+
+
 def card(rows):
-    """Khung đề bài: rows = [(chuỗi, cỡ chữ, màu)]."""
+    """Khung đề bài: rows = [(chuỗi, cỡ chữ, màu)]. Câu trắc nghiệm: đề ở trên, phương án xếp thành ô riêng bên dưới."""
     rows = [r for r in rows if r[0].strip()]  # đề đại số có thể không có câu giả thiết
-    body = VGroup(*[para(t, size, color, CARD_W - 0.4) for t, size, color in rows]).arrange(DOWN, aligned_edge=LEFT,
-                                                                                          buff=0.14)
+    pills, items = {}, []
+    for t, size, color in rows:
+        stem, options = split_choices(t)
+        if not options:
+            items.append(para(t, size, color, CARD_W - 0.4))
+            continue
+        grid, found = choice_grid(options, max(size - 3, 22), CARD_W - 0.4)
+        pills.update(found)
+        items.append(VGroup(*([para(stem, size, color, CARD_W - 0.4)] if stem else []), grid)
+                     .arrange(DOWN, aligned_edge=LEFT, buff=0.16))
+    body = VGroup(*items).arrange(DOWN, aligned_edge=LEFT, buff=0.14)
     bg = RoundedRectangle(width=CARD_W, height=body.height + 0.35, corner_radius=0.16, stroke_color=SKY,
                           stroke_width=2.5, fill_color=PAPER, fill_opacity=1)
     bg.move_to([CARD_X, CARD_TOP, 0], aligned_edge=UL)
     body.move_to(bg.get_corner(UL) + np.array([0.2, -0.17, 0]), aligned_edge=UL)
-    return VGroup(bg, body)
+    frame = VGroup(bg, body)
+    frame.pills = pills
+    return frame
 
 
 def make_sfx(path, f0, f1, dur, vol):
@@ -123,12 +184,15 @@ class Video(Scene):
         self.ding = make_sfx(f"{JOB}/ding.wav", 1320, 1320, 0.7, 0.2)
         self.whoosh = whoosh(f"{JOB}/whoosh.wav")
         self.chime = chime(f"{JOB}/chime.wav")
+        self.sparkle = sparkle(f"{JOB}/sparkle.wav")
         self.owl, self.pose, self.talk = None, None, Group()
         frame_lines = border()
         given = SCRIPT["problem"]["given"]
         questions = SCRIPT["problem"]["questions"]
-        asked = [q["text"] if len(questions) == 1 else f"{q['label']}) {q['text']}" for q in questions]
+        asked = [q["text"] if len(questions) == 1 or re.match(r"\s*(?:Câu|Bài)\s*\d", q["text"], re.I)
+                 else f"{q['label']}) {q['text']}" for q in questions]
         items = given + asked
+        choice_quiz = any(split_choices(t)[1] for t in items)  # đề trắc nghiệm: mỗi câu tự có đủ phương án, bỏ dòng giả thiết gộp
         visuals = Visuals(SCRIPT, JOB, lambda t, size, color: Tex(safe(t), tex_template=TPL, font_size=size, color=color))
         stage, stage_key, chips = Group(), None, []
         note, underline = None, None
@@ -210,7 +274,7 @@ class Video(Scene):
                 current = [t for q, t in zip(questions, asked) if q["label"] == sc["question"]]
                 key = ("solve", sc["question"])
                 rows = [(" ".join(given), 24, WHITE)] + [(t, 27, GOLD_K) for t in current or asked]
-                if visuals:  # số liệu đã nằm trên thẻ bên trái
+                if visuals or choice_quiz:  # số liệu đã nằm trên thẻ bên trái; câu trắc nghiệm đã có đủ đề
                     rows = rows[1:]
             else:
                 key, rows = None, []
@@ -330,9 +394,24 @@ class Video(Scene):
                 board.add(box)
                 used += 0.7
 
+            celebrated = False
+            answer = (sc.get("answer") or "").strip().upper()[:1]
+            if answer and frame is not None and answer in getattr(frame, "pills", {}):
+                said = cue_time(sc["say"], "chọn", au["dur"])
+                wait = start + (au["dur"] * 0.6 if said is None else said + 0.35) - self.renderer.time
+                if wait > 0.04:
+                    self.wait(wait)
+                used += self.reveal(frame, answer)
+                celebrated = True
+
             if pin == "dap_so":  # đáp số chỉ được ghim sau khi bảng đã tính ra
                 note, took = self.stick(pin, sc)
                 used += took
+                if not celebrated:
+                    used += self.bloom()
+                    celebrated = True
+            if sc["sticker"] == "tuyet_voi" and sc["board"] and not celebrated:
+                used += self.bloom()
 
             self.wait(max(au["dur"] + PAD - (self.renderer.time - start), 0.1))
             if len(glows):
@@ -343,6 +422,39 @@ class Video(Scene):
             m.clear_updaters()
         self.play(*[FadeOut(m) for m in self.mobjects], run_time=0.9)
         json.dump(timeline, open(f"{JOB}/timeline.json", "w", encoding="utf-8"), ensure_ascii=False)
+
+    def reveal(self, frame, letter):
+        """Phương án đúng nổi bật: viền neon xanh, dấu tick, các phương án khác mờ đi, rồi hoa bay lên."""
+        pill = frame.pills[letter]
+        tick = VMobject(color=RIGHT_GREEN, stroke_width=7).set_points_as_corners(
+            [[-0.13, 0, 0], [-0.03, -0.11, 0], [0.15, 0.12, 0]]).move_to(pill[0].get_right() + LEFT * 0.4)
+        glow = neon(pill[0].copy(), RIGHT_GREEN, 0.8)
+        others = [p for k, p in frame.pills.items() if k != letter]
+        self.add_sound(self.ding)
+        pill[0].set_fill(RIGHT_GREEN, 0.28).set_stroke(RIGHT_GREEN, 3)
+        self.play(FadeIn(glow, rate_func=flicker), Create(tick), *[p.animate.set_opacity(0.3) for p in others],
+                  run_time=0.7)
+        self.remove(glow, tick)  # đưa vào khung để khung đổi trang thì cùng biến mất
+        frame.add(glow, tick)
+        return 0.7 + self.bloom()
+
+    def bloom(self):
+        """Hoa nhỏ xíu bay lên từ đáy bảng, kèm tiếng lấp lánh nhẹ."""
+        rng = np.random.default_rng(len(self.mobjects) + 7)
+        colors = ["#FF8FB1", "#FFD166", "#6EE7B7", "#9AD1FF", "#FFFFFF", "#F4A6E8"]
+        x0, x1 = BOARD_X + 0.3, BOARD_X + BOARD_W - 0.3
+        anims = []
+        for k in range(18):
+            f = flower(colors[k % len(colors)], float(rng.uniform(0.09, 0.16)))
+            f.move_to([rng.uniform(x0, x1), BOARD_BOTTOM + rng.uniform(0, 0.5), 0])
+            rise = rng.uniform(2.8, 4.4)
+            anims.append(Succession(FadeIn(f, scale=0.3, run_time=0.2),
+                                    f.animate(run_time=1.3, rate_func=rate_functions.ease_out_sine)
+                                    .shift(np.array([rng.uniform(-0.5, 0.5), rise, 0])).rotate(float(rng.uniform(-2, 2))),
+                                    FadeOut(f, shift=UP * 0.2, run_time=0.4)))
+        self.add_sound(self.sparkle)
+        self.play(LaggedStart(*anims, lag_ratio=0.05), run_time=2.1)
+        return 2.1
 
     def header(self, name):
         tex = Tex(r"\textbf{" + upper(safe(name)) + "}", tex_template=TPL, font_size=30, color=TEAL)

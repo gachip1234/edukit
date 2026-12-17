@@ -111,6 +111,7 @@ class Scene(BaseModel):
     mood: Literal["hao_hung", "vui_nhon", "bi_an", "hoi_hop", "nhan_manh", "tu_hao", "am_ap"]
     sticker: Literal["chao", "suy_nghi", "y_tuong", "chu_y", "vui", "tuyet_voi", "tam_biet"]
     bubble: str
+    answer: str  # câu trắc nghiệm: chữ cái phương án đúng (A, B, C, D) ở cảnh chốt đáp án; còn lại để ""
 
 
 class Script(BaseModel):
@@ -187,6 +188,7 @@ Các cảnh không giải câu nào thì question="".
   mood: cảm xúc giọng đọc của cảnh. sticker: tư thế cú thầy giáo hợp với cảnh (cảnh đầu "chao", cảnh cuối "tam_biet",
        ra đáp số "tuyet_voi", lưu ý lỗi hay sai "chu_y"). bubble: câu cảm thán trong bong bóng thoại, tối đa 4 chữ
        tiếng Việt thường (không công thức, không emoji), để chuỗi rỗng nếu không cần.
+  answer: chỉ dùng cho đề trắc nghiệm (xem hướng dẫn riêng); mọi bài khác để "".
 - visuals: CHỈ dùng cho bài toán THỰC TẾ không cần figure (nếu có figure thì pictures, solids, facts đều rỗng, chart=null).
   pictures: tối đa 3 tranh gợi cảnh; prompt viết tiếng Anh, tả vật và hành động, TUYỆT ĐỐI không yêu cầu chữ hay số.
   solids: khối hình học trong bài (sphere, cylinder, cone, box). r, d, h là nhãn kích thước lấy đúng từ đề, ví dụ
@@ -229,6 +231,9 @@ def ask(client, prompt, schema):
 MCQ_NOTE = """
 ĐỀ NÀY LÀ PHẦN TRẮC NGHIỆM gồm nhiều câu (mỗi câu có các phương án A, B, C, D hoặc đúng/sai). Cách làm:
 - given: chép lần lượt TỪNG CÂU cùng phương án (mỗi câu một mục, ghi cả "Câu k."); questions: mỗi câu một mục, label là số câu ("1", "2"...).
+- Mỗi mục given/questions của một câu: chép "Câu k. nội dung" rồi các phương án mỗi phương án bắt đầu bằng "A.", "B.", "C.", "D."
+  cách nhau một dấu cách; video sẽ tự xếp phương án thành lưới dễ nhìn. Cảnh chốt đáp án của câu đó: answer = chữ cái phương án đúng
+  ("A", "B", "C" hoặc "D"), say nói "chọn" + chữ cái đó; mọi cảnh khác answer = "". Đúng/sai thì không dùng answer.
 - Mỗi câu một đến hai cảnh ngắn (đọc đề → giải nhanh có căn cứ → chốt đáp án "chọn A"). Không giải dài dòng; câu khó thì mới thêm một cảnh.
 - scenes có thể tới 40 cảnh cho đề dài; vẫn mỗi cảnh một ý, say tối đa 40 chữ. Cảnh tổng kết nêu bảng đáp án gọn.
 - Câu nào cần hình: dựng hình đúng câu đó (figure.objects), hình của câu sau thay hình câu trước (chỉ show đối tượng của câu đang giảng).
