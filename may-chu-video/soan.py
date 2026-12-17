@@ -183,6 +183,8 @@ Các cảnh không giải câu nào thì question="".
        trên bảng và dòng kế tiếp xuống hàng, đúng như học sinh trình bày lời giải trong bài làm (mỗi dòng đủ vế trái, có logic). Mỗi dòng là LaTeX chế độ văn bản,
        công thức trong $...$, tiếng Việt có dấu viết trực tiếp, không dùng emoji, không dùng ký tự Unicode toán học,
        không xuống dòng bằng \\.
+  KHÔNG LẶP: mỗi biểu thức chỉ ghi lên bảng MỘT lần. Không chép lại dòng đã có (kể cả dòng cuối của cảnh trước) làm bước đầu của dòng mới:
+       dòng mới bắt đầu bằng "= ..." (bước kế tiếp), không viết lại đề đã hiện ở khung đề bài, và các bước trong một dòng " || " phải khác nhau.
   show: id các đối tượng hình bắt đầu xuất hiện ở cảnh này. highlight: luôn để [].
   cues: các lần hình LÓE NEON đúng lúc giọng đọc nhắc tới nó (tối đa 4 mỗi cảnh, [] nếu cảnh không nhắc hình). Mỗi cue:
        say = 2 đến 5 chữ ĐẦU của chỗ nhắc, chép NGUYÊN VĂN từ say của cảnh (đúng dấu, đúng chữ hoa);

@@ -424,7 +424,18 @@ class Video(Scene):
 
             for line in sc["board"]:
                 # "a || b || c": MỘT dòng biến đổi tại chỗ từ a sang b rồi c; dòng xong thì giữ lại, dòng kế tiếp xuống hàng dưới
-                stages = [para(part.strip(), 32) for part in line.split("||") if part.strip()] or [para(line, 32)]
+                # bỏ bước đã có trên bảng (mô hình hay chép lại dòng trước): mỗi biểu thức chỉ hiện một lần
+                if not hasattr(board, "seen"):
+                    board.seen = set()
+                parts = []
+                for part in (p.strip() for p in line.split("||")):
+                    key_ = re.sub(r"\\(left|right|,|;|!|quad)|[\s$]", "", part).lstrip("=")
+                    if part and key_ not in board.seen:
+                        board.seen.add(key_)
+                        parts.append(part)
+                if not parts:
+                    continue
+                stages = [para(part, 32) for part in parts]
                 m = stages[0]
                 tall = max(s_.height for s_ in stages)
                 if cursor - tall < BOARD_BOTTOM and len(board):
