@@ -45,6 +45,8 @@ export function Chip({ status }: { status: Job['status'] }) {
 const STEPS = ['Đề bài', 'Duyệt lời giải', 'Video']
 
 /** Ba bước làm video, sáng bước đang ở. */
+const FACES_LEFT = ['cu', 'meo', 'cao', 'tho'] // ảnh gốc nhìn sang trái: lật lại để chạy hướng về phía trước
+
 /** Thanh tiến độ: mỗi 1% thời gian dự kiến thì dài thêm một đoạn, có số phần trăm. */
 export function Progress({ job, label }: { job: Job; label?: string }) {
   const [now, setNow] = useState(() => Date.now())
@@ -67,6 +69,16 @@ export function Progress({ job, label }: { job: Job; label?: string }) {
           <span className="text-sm font-semibold">%</span>
         </span>
       </div>
+      <div className="relative pt-7">
+        {/* linh thú nhỏ chạy ngay đầu thanh */}
+        <div
+          className="pointer-events-none absolute top-0 z-10 w-8 transition-[left] duration-700 ease-out"
+          style={{ left: `clamp(14px, ${waiting ? 0 : Math.max(pct, 2)}%, calc(100% - 14px))`, transform: 'translateX(-50%)' }}
+        >
+          <span className="block" style={{ transform: FACES_LEFT.includes(job.mascot || 'cu') ? 'scaleX(-1)' : undefined }}>
+            <img src={`${import.meta.env.BASE_URL}linhthu/${job.mascot || 'cu'}.png`} alt="" className="run-bob size-8 object-contain drop-shadow" />
+          </span>
+        </div>
       <div className="relative h-4 overflow-hidden rounded-full bg-blue-100 shadow-inner">
         <div
           className="relative h-full rounded-full bg-gradient-to-r from-sky-400 via-blue-500 to-indigo-600 shadow-[0_0_12px_rgba(59,130,246,.55)] transition-[width] duration-700 ease-out"
@@ -79,6 +91,7 @@ export function Progress({ job, label }: { job: Job; label?: string }) {
           className="pointer-events-none absolute inset-0"
           style={{ backgroundImage: 'repeating-linear-gradient(90deg, transparent 0, transparent calc(1% - 1px), rgba(255,255,255,.55) calc(1% - 1px), rgba(255,255,255,.55) 1%)' }}
         />
+      </div>
       </div>
     </div>
   )
