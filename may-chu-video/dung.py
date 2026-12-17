@@ -195,7 +195,7 @@ class Video(Scene):
         items = given + asked
         choice_quiz = any(split_choices(t)[1] for t in items)  # đề trắc nghiệm: mỗi câu tự có đủ phương án, bỏ dòng giả thiết gộp
         visuals = Visuals(SCRIPT, JOB, lambda t, size, color: Tex(safe(t), tex_template=TPL, font_size=size, color=color))
-        stage, stage_key, chips = Group(), None, []
+        stage, stage_key, chips, chip_of = Group(), None, [], {}
         note, underline = None, None
         marks, dimmed, mark_key = VGroup(), [], ()
 
@@ -343,9 +343,21 @@ class Video(Scene):
                 if fid in visuals.facts and fid not in chips and len(chips) < 6:
                     chip = visuals.chip(fid, len(chips))
                     chips.append(fid)
+                    chip_of[fid] = chip
                     self.add_sound(self.pop)
                     self.play(FadeIn(chip, shift=UP * 0.25), run_time=0.4)
                     used += 0.4
+            # hình hoặc số liệu đang được nhắc tới: sáng lên, phóng nhẹ rồi trả lại
+            targets = []
+            for fid in sc.get("focus") or []:
+                target = chip_of.get(fid) or (stage if len(stage) and fid in (want or stage_key or ()) else None)
+                if target is not None and all(target is not t for t in targets):
+                    targets.append(target)
+            if targets:
+                self.add_sound(self.pop)
+                self.play(*[Indicate(t, scale_factor=1.1, color=GOLD_K, run_time=1.8) for t in targets[:2]], run_time=1.8)
+                used += 1.8
+
             # cột, điểm, phần quạt đang nói đến: viền neon sáng suốt đoạn, phần khác mờ đi
             want_marks = tuple(sc.get("bars") or []) if stage_key and "chart" in stage_key else ()
             if want_marks != mark_key:
@@ -402,6 +414,9 @@ class Video(Scene):
                 board.add(m)
                 self.play(FadeIn(m, shift=RIGHT * 0.2), run_time=0.8)
                 used += 0.8
+                if self.renderer.time - start < au["dur"] - 1.0:  # mỗi bước giải được nhấn mạnh: sáng chữ, phóng nhẹ rồi trả lại
+                    self.play(Indicate(m, scale_factor=1.1, color=GOLD_K, run_time=1.4), run_time=1.4)
+                    used += 1.4
 
             if sc["sticker"] == "tuyet_voi" and sc["board"]:  # đóng khung neon cho kết quả
                 box = neon(SurroundingRectangle(board[-1], buff=0.12, corner_radius=0.1), GOLD_K, 0.7)

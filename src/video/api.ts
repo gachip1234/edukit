@@ -16,6 +16,8 @@ export type Job = {
   eta?: number | null
   download?: string
   drive_url?: string
+  voice?: string // giọng đã chọn lúc soạn
+  style?: string
   group?: string // mã đề nhiều bài
   label?: string // "Bài 2"
   part?: number

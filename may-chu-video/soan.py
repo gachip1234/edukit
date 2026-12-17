@@ -111,6 +111,7 @@ class Scene(BaseModel):
     mood: Literal["hao_hung", "vui_nhon", "bi_an", "hoi_hop", "nhan_manh", "tu_hao", "am_ap"]
     sticker: Literal["chao", "suy_nghi", "y_tuong", "chu_y", "vui", "tuyet_voi", "tam_biet"]
     bubble: str
+    focus: list[str]  # bài thực tế: id hình (picture/solid), thẻ số liệu đang được nhắc tới để nhấn mạnh
     answer: str  # câu trắc nghiệm: chữ cái phương án đúng (A, B, C, D) ở cảnh chốt đáp án; còn lại để ""
 
 
@@ -185,9 +186,14 @@ Các cảnh không giải câu nào thì question="".
        ids = id các đối tượng đang được nhắc tới, ví dụ "A B bằng C D" thì ids là CẢ HAI ticks (và hai đoạn nếu muốn),
        "góc vuông tại B" thì ids là right_angle đó, "tam giác ABC" thì polygon. Chỉ dùng id đã show.
   Hình phải xuất hiện dần theo lời giảng.
+  CÁC PHÉP TÍNH TƯƠNG TỰ (cùng dạng, cùng cách làm, ví dụ tính nhiều biểu thức hay nhiều cạnh theo cùng một công thức):
+       gộp thành MỘT bước hướng dẫn chung: nêu cách làm một lần, rồi ghi kết quả từng phép lên bảng (tối đa 3 dòng), không lặp lại
+       lời giảng cho từng phép. Mỗi cảnh là một bước giải rõ ràng; dòng board mới sẽ được nhấn mạnh (sáng chữ, phóng to rồi trả lại).
   mood: cảm xúc giọng đọc của cảnh. sticker: tư thế cú thầy giáo hợp với cảnh (cảnh đầu "chao", cảnh cuối "tam_biet",
        ra đáp số "tuyet_voi", lưu ý lỗi hay sai "chu_y"). bubble: câu cảm thán trong bong bóng thoại, tối đa 4 chữ
        tiếng Việt thường (không công thức, không emoji), để chuỗi rỗng nếu không cần.
+  focus: bài thực tế có visuals: id các hình (picture, solid) hoặc thẻ số liệu (facts) mà lời giảng của cảnh đang nhắc tới, để hình
+         đó được nhấn mạnh (sáng lên, phóng nhẹ rồi trả lại); tối đa 2 id, [] nếu không nhắc hình nào.
   answer: chỉ dùng cho đề trắc nghiệm (xem hướng dẫn riêng); mọi bài khác để "".
 - visuals: CHỈ dùng cho bài toán THỰC TẾ không cần figure (nếu có figure thì pictures, solids, facts đều rỗng, chart=null).
   pictures: tối đa 3 tranh gợi cảnh; prompt viết tiếng Anh, tả vật và hành động, TUYỆT ĐỐI không yêu cầu chữ hay số.

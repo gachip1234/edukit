@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { Download, LogIn, Mic, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API, call, setToken, upload, type Config, type Job, type Scene, type User } from './api'
 import MathText from './MathText'
@@ -208,7 +208,8 @@ export default function VideoTool() {
 
   const approve = () =>
     run(async () => {
-      const body = { voice, style, scenes: scenes.map(({ say, subtitle, board }) => ({ say, subtitle, board })) }
+      // giữ đúng giọng và phong cách đã chọn lúc soạn (ô chọn ở trên chỉ dành cho đề mới)
+      const body = { voice: job!.voice || voice, style: job!.voice ? (job!.style ?? '') : style, scenes: scenes.map(({ say, subtitle, board }) => ({ say, subtitle, board })) }
       show(await call<Job>(`/jobs/${job!.id}/approve`, 'PUT', body))
       await refresh()
       reveal()
@@ -308,12 +309,39 @@ export default function VideoTool() {
       )}
 
       {!user ? (
-        <div className={`${card} mx-auto max-w-md text-center`}>
-          <p className="text-3xl">🎓</p>
-          <h2 className="mt-2 font-bold">Đăng nhập để tạo video</h2>
-          <p className="mt-1 mb-4 text-sm text-slate-500">Dùng tài khoản Google đã được cấp quyền giáo viên.</p>
-          <div ref={googleButton} className="flex justify-center" />
-        </div>
+        <section className="mx-auto grid max-w-4xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-blue-900/10 md:grid-cols-[1.1fr_1fr]">
+          <div className="relative overflow-hidden bg-gradient-to-br from-blue-700 via-indigo-700 to-violet-800 p-7 text-white sm:p-9">
+            <div className="pointer-events-none absolute -top-16 -right-16 size-56 rounded-full bg-white/10 blur-2xl" />
+            <div className="pointer-events-none absolute -bottom-20 -left-10 size-56 rounded-full bg-fuchsia-400/20 blur-2xl" />
+            <p className="relative text-xs font-bold tracking-widest text-blue-100 uppercase">EduKit · Dành cho giáo viên</p>
+            <h2 className="relative mt-3 text-2xl leading-snug font-extrabold sm:text-3xl">Biến lời giải Toán thành video sinh động</h2>
+            <ul className="relative mt-6 space-y-3 text-sm text-blue-50">
+              {[
+                [Sparkles, 'Soạn lời giải từng bước, vẽ hình đúng tỉ lệ'],
+                [Mic, 'Giọng đọc tự nhiên, nhiều vùng miền và phong cách'],
+                [Download, 'Tải video về, ghép cả đề thành một video'],
+              ].map(([Icon, text]) => (
+                <li key={text as string} className="flex items-center gap-3">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">
+                    <Icon size={16} />
+                  </span>
+                  {text as string}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex flex-col justify-center p-7 text-center sm:p-9">
+            <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white shadow-lg shadow-blue-500/30">
+              <LogIn size={24} />
+            </span>
+            <h2 className="mt-4 text-xl font-extrabold">Đăng nhập</h2>
+            <p className="mt-1 mb-5 text-sm text-slate-500">Dùng tài khoản Google đã được cấp quyền giáo viên.</p>
+            <div ref={googleButton} className="flex min-h-11 justify-center" />
+            <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+              <ShieldCheck size={14} /> Chỉ dùng email để nhận diện tài khoản.
+            </p>
+          </div>
+        </section>
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0 space-y-4">

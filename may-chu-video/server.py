@@ -291,6 +291,8 @@ def load(job_id, user):
 def view(job_id, meta, full=False):
     out = {k: meta.get(k) for k in ("status", "step", "title", "created", "error", "warning", "drive_url", "group", "label", "part", "merged")}
     out["id"] = job_id
+    opts = read_json(JOBS / job_id / "options.json", {})
+    out["voice"], out["style"] = opts.get("voice", ""), opts.get("style", "")
     out["eta"] = eta(job_id)
     if meta["status"] == "xong" and (JOBS / job_id / "video.mp4").exists():  # tệp có thể đã được dọn
         expires = int(time.time()) + 3600
@@ -419,7 +421,10 @@ def approve(job_id: str, body: Approve, user=Depends(current_user)):
     with lock:
         write_json(JOBS / job_id / "script.json", script)
         old = read_json(JOBS / job_id / "options.json", {})
-        write_json(JOBS / job_id / "options.json", {**old, "voice": body.voice, "style": body.style})
+        voice, style = body.voice, body.style
+        if meta.get("group") and old.get("voice"):  # đề nhiều bài: mọi bài giữ đúng giọng và phong cách đã chọn lúc soạn
+            voice, style = old["voice"], old.get("style", "")
+        write_json(JOBS / job_id / "options.json", {**old, "voice": voice, "style": style})
         update(job_id, charged=charge(user, "video"))
         enqueue(job_id, "video")
     return view(job_id, read_json(JOBS / job_id / "job.json"))
