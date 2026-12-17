@@ -72,3 +72,27 @@ body {
     display: none;
   }
 }
+
+@keyframes modal-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes modal-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+.modal-backdrop {
+  animation: modal-fade 0.18s ease-out;
+}
+.modal-panel {
+  animation: modal-rise 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal-panel {
+    animation: none;
+  }
+}

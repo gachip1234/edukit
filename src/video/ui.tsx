@@ -1,5 +1,5 @@
-import { Home, Monitor, Moon, Sun } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Home, Monitor, Moon, Sun, X, type LucideIcon } from 'lucide-react'
+import { useEffect, type ReactNode } from 'react'
 import { useTheme } from '../utils/useTheme'
 import type { Job } from './api'
 
@@ -98,5 +98,52 @@ export function Shell({ email, badge, children }: { email?: string; badge?: Reac
       </header>
       <main className="mx-auto max-w-6xl space-y-4 p-3 pb-10 sm:p-5">{children}</main>
     </>
+  )
+}
+
+/** Hộp thoại giữa màn hình: nền mờ, đầu hộp nền gradient cùng tông với thanh công cụ. keepMounted giữ nội dung khi đóng (nút Google cần). */
+export function Modal({
+  open,
+  onClose,
+  title,
+  icon: Icon,
+  tone = 'blue',
+  keepMounted,
+  children,
+}: {
+  open: boolean
+  onClose: () => void
+  title: string
+  icon: LucideIcon
+  tone?: 'blue' | 'red'
+  keepMounted?: boolean
+  children: ReactNode
+}) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+  if (!open && !keepMounted) return null
+  const head = tone === 'red' ? 'from-rose-600 via-red-600 to-orange-600' : 'from-blue-600 via-indigo-600 to-violet-700'
+  return (
+    <div
+      className={`modal-backdrop fixed inset-0 z-50 items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm ${open ? 'flex' : 'hidden'}`}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div role="dialog" aria-modal="true" aria-label={title} className="modal-panel w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/30">
+        <div className={`relative flex items-center gap-3 bg-gradient-to-r ${head} px-5 py-4 text-white`}>
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/15 ring-1 ring-white/30">
+            <Icon size={20} />
+          </span>
+          <h2 className="min-w-0 flex-1 text-lg font-extrabold">{title}</h2>
+          <button type="button" aria-label="Đóng" onClick={onClose} className="flex size-9 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/30">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="p-5 sm:p-6">{children}</div>
+      </div>
+    </div>
   )
 }

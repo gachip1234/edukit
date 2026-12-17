@@ -5,7 +5,7 @@ import MathText from './MathText'
 import ProblemBox from './ProblemBox'
 import { splitExam, type Problem } from './problems'
 import Review from './Review'
-import { card, Chip, field, primary, RUNNING, secondary, Shell, STATUS, Stepper } from './ui'
+import { card, Chip, field, Modal, primary, RUNNING, secondary, Shell, STATUS, Stepper } from './ui'
 
 const STYLE_PRESETS = [
   { key: '', label: 'Vui nhộn', text: '' },
@@ -52,6 +52,8 @@ export default function VideoTool() {
   const [reading, setReading] = useState(false)
   const [picked, setPicked] = useState<string[]>([]) // video đã xong được chọn để ghép
   const googleButton = useRef<HTMLDivElement>(null)
+  const [loginOpen, setLoginOpen] = useState(true)
+  const [asking, setAsking] = useState<{ ids: string[]; what: string } | null>(null) // bài đang chờ xác nhận xóa
   const jobBox = useRef<HTMLDivElement>(null)
   const loaded = useRef('') // mã việc đang sửa lời giải, để không ghi đè khi hỏi lại trạng thái
 
@@ -218,7 +220,12 @@ export default function VideoTool() {
 
   const removeJobs = (items: Job[], what: string) => {
     const ids = items.filter((item) => !RUNNING.includes(item.status)).map((item) => item.id)
-    if (!ids.length || !window.confirm(`Xóa ${what}? Việc này không hoàn tác được (bản đã lưu trên Drive thì vẫn còn).`)) return
+    if (ids.length) setAsking({ ids, what })
+  }
+
+  const confirmRemove = () => {
+    const ids = asking?.ids ?? []
+    setAsking(null)
     return run(async () => {
       for (const id of ids) await call(`/jobs/${id}`, 'DELETE')
       setPicked((old) => old.filter((id) => !ids.includes(id)))
@@ -303,6 +310,26 @@ export default function VideoTool() {
 
   return (
     <Shell email={user?.email} badge={badge}>
+      <Modal open={!user && loginOpen} keepMounted={!user} onClose={() => setLoginOpen(false)} title="Đăng nhập EduKit" icon={LogIn}>
+        <p className="text-sm text-slate-600">Dùng tài khoản Google đã được cấp quyền giáo viên để tạo và tải video giải Toán.</p>
+        <div ref={googleButton} className="mt-5 flex min-h-11 justify-center" />
+        <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+          <ShieldCheck size={14} /> Chỉ dùng email để nhận diện tài khoản.
+        </p>
+      </Modal>
+      <Modal open={!!asking} onClose={() => setAsking(null)} title="Xóa bài đã chọn?" icon={Trash2} tone="red">
+        <p className="text-sm text-slate-600">
+          Thầy/cô sắp xóa <b>{asking?.what}</b>. Việc này không hoàn tác được; bản đã lưu trên Drive thì vẫn còn.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className={secondary} onClick={() => setAsking(null)}>
+            Giữ lại
+          </button>
+          <button type="button" className="btn btn-solid inline-flex min-h-11 items-center justify-center rounded-xl bg-gradient-to-r from-rose-600 to-red-600 px-5 text-sm font-bold text-white" onClick={() => void confirmRemove()}>
+            <Trash2 size={16} className="mr-2" /> Xóa
+          </button>
+        </div>
+      </Modal>
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
           {error}
@@ -337,7 +364,9 @@ export default function VideoTool() {
             </span>
             <h2 className="mt-4 text-xl font-extrabold">Đăng nhập</h2>
             <p className="mt-1 mb-5 text-sm text-slate-500">Dùng tài khoản Google đã được cấp quyền giáo viên.</p>
-            <div ref={googleButton} className="flex min-h-11 justify-center" />
+            <button type="button" className={`${primary} mx-auto`} onClick={() => setLoginOpen(true)}>
+              <LogIn size={16} className="mr-2" /> Đăng nhập bằng Google
+            </button>
             <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-400">
               <ShieldCheck size={14} /> Chỉ dùng email để nhận diện tài khoản.
             </p>
