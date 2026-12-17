@@ -229,13 +229,17 @@ def ask(client, prompt, schema):
 
 
 MCQ_NOTE = """
-ĐỀ NÀY LÀ PHẦN TRẮC NGHIỆM gồm nhiều câu (mỗi câu có các phương án A, B, C, D hoặc đúng/sai). Cách làm:
-- given: chép lần lượt TỪNG CÂU cùng phương án (mỗi câu một mục, ghi cả "Câu k."); questions: mỗi câu một mục, label là số câu ("1", "2"...).
-- Mỗi mục given/questions của một câu: chép "Câu k. nội dung" rồi các phương án mỗi phương án bắt đầu bằng "A.", "B.", "C.", "D."
-  cách nhau một dấu cách; video sẽ tự xếp phương án thành lưới dễ nhìn. Cảnh chốt đáp án của câu đó: answer = chữ cái phương án đúng
-  ("A", "B", "C" hoặc "D"), say nói "chọn" + chữ cái đó; mọi cảnh khác answer = "". Đúng/sai thì không dùng answer.
-- Mỗi câu một đến hai cảnh ngắn (đọc đề → giải nhanh có căn cứ → chốt đáp án "chọn A"). Không giải dài dòng; câu khó thì mới thêm một cảnh.
-- scenes có thể tới 40 cảnh cho đề dài; vẫn mỗi cảnh một ý, say tối đa 40 chữ. Cảnh tổng kết nêu bảng đáp án gọn.
+ĐỀ NÀY LÀ PHẦN TRẮC NGHIỆM gồm nhiều câu (mỗi câu có các phương án A, B, C, D hoặc đúng/sai). Các quy tắc sau ƯU TIÊN HƠN
+"TRÌNH TỰ VIDEO" ở trên (KHÔNG có phần "Đề bài" đọc hết cả đề trước):
+- given: để RỖNG []. questions: mỗi câu một mục, label là số câu ("1", "2"...), text chép "Câu k. nội dung" rồi các phương án, mỗi phương án
+  bắt đầu bằng "A.", "B.", "C.", "D." cách nhau một dấu cách; video tự xếp phương án thành ô riêng dễ nhìn. Mục đánh số từ 0 theo thứ tự câu.
+- Làm TỪNG CÂU MỘT, giải xong câu này mới sang câu sau. Mỗi câu: part "Câu k";
+  cảnh 1 ĐỌC ĐỀ: read = số thứ tự mục của câu đó, say đọc đề và các phương án, question = label câu đó;
+  rồi một đến hai cảnh GIẢI ngắn có căn cứ: read = -1, question = label câu đó;
+  cảnh cuối của câu chốt đáp án: say nói "chọn" + chữ cái, answer = chữ cái phương án đúng ("A", "B", "C" hoặc "D"). Mọi cảnh khác answer = "".
+  Đúng/sai thì không dùng answer. Không giải dài dòng; câu khó mới thêm một cảnh.
+- Cảnh mở đầu (read = -1) chào ngắn; cảnh tổng kết (question = "") nêu bảng đáp án gọn trong board.
+- scenes có thể tới 45 cảnh cho đề dài; vẫn mỗi cảnh một ý, say tối đa 40 chữ.
 - Câu nào cần hình: dựng hình đúng câu đó (figure.objects), hình của câu sau thay hình câu trước (chỉ show đối tượng của câu đang giảng).
 """
 

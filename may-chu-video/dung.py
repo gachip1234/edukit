@@ -35,7 +35,8 @@ BANNED = ("\\input", "\\include", "\\write", "\\open", "\\read", "\\usepackage",
 HAS_FIG = bool(SCRIPT["figure"]["points"])
 SPLIT = HAS_FIG or any((SCRIPT.get("visuals") or {}).values())  # có hình bên trái thì chữ ở nửa phải
 STICKERS = Path(__file__).parent / "assets" / "stickers"
-OWL_AT = np.array([-5.95, -2.75, 0])
+OWL_AT = np.array([-5.6, -2.95, 0])
+OWL_H = 1.4  # cú nhỏ gọn, đi dạo quanh góc dưới bên trái
 BUBBLE_AT = np.array([-3.6, -2.55, 0]) if SPLIT else np.array([-5.7, -1.45, 0])
 PIN_AT, PIN_W = (np.array([-3.35, -2.75, 0]), 2.6) if SPLIT else (np.array([-5.6, -1.15, 0]), 2.2)
 # có hình: chữ ở nửa phải; không hình: đề chiếm cả chiều ngang, bảng chừa chỗ cho cú
@@ -265,7 +266,21 @@ class Video(Scene):
                 used += took
 
             # ---- khung đề bài: đang đọc thì hiện dần từng câu, đang giải thì giữ giả thiết + câu đang làm
-            if sc["read"] >= 0:
+            if choice_quiz and not opening:  # trắc nghiệm: từng câu lên màn hình rồi giải ngay, xong mới sang câu sau
+                if sc["read"] >= 0:
+                    text = items[sc["read"]]
+                    num = re.match(r"\s*(?:Câu|Bài)\s*(\d+)", text, re.I)
+                    key = ("q", num.group(1) if num else str(sc["read"]))
+                else:
+                    current = [t for q, t in zip(questions, asked) if q["label"] == sc["question"]]
+                    text, key = (current[0], ("q", sc["question"])) if current else ("", None)
+                rows = [(text, 27, GOLD_K)] if text else []
+                if not rows and frame:  # cảnh tổng kết: dọn câu hỏi, chừa chỗ cho bảng đáp án
+                    outs = [FadeOut(frame, shift=UP * 0.3)] + ([slide_out(board)] if len(board) else [])
+                    self.play(*outs, run_time=0.55)
+                    used += 0.55
+                    frame, frame_key, board, cursor = None, None, VGroup(), None
+            elif sc["read"] >= 0:
                 read.append(sc["read"])
                 key = ("read", len(read))
                 rows = [(items[j], 32 if len(" ".join(items)) < 320 else 27,
@@ -438,6 +453,11 @@ class Video(Scene):
         frame.add(glow, tick)
         return 0.7 + self.bloom()
 
+    def edge_light(self):
+        """Vệt sáng chạy một vòng quanh viền khung."""
+        ring = RoundedRectangle(width=13.95, height=7.75, corner_radius=0.16)
+        return neon(ring, "#BFF5FF", 0.9).set_z_index(41)
+
     def bloom(self):
         """Hoa nhỏ xíu bay lên từ đáy bảng, kèm tiếng lấp lánh nhẹ."""
         rng = np.random.default_rng(len(self.mobjects) + 7)
@@ -453,7 +473,8 @@ class Video(Scene):
                                     .shift(np.array([rng.uniform(-0.5, 0.5), rise, 0])).rotate(float(rng.uniform(-2, 2))),
                                     FadeOut(f, shift=UP * 0.2, run_time=0.4)))
         self.add_sound(self.sparkle)
-        self.play(LaggedStart(*anims, lag_ratio=0.05), run_time=2.1)
+        self.play(LaggedStart(*anims, lag_ratio=0.05), ShowPassingFlash(self.edge_light(), time_width=0.22,
+                                                                        run_time=2.1), run_time=2.1)
         return 2.1
 
     def header(self, name):
@@ -498,7 +519,7 @@ class Video(Scene):
             if self.owl:
                 self.owl.clear_updaters()
                 anims.append(FadeOut(self.owl, scale=0.6))
-            self.owl = ImageMobject(str(STICKERS / f"{self.pose}.png")).scale_to_fit_height(1.95).move_to(OWL_AT)
+            self.owl = ImageMobject(str(STICKERS / f"{self.pose}.png")).scale_to_fit_height(OWL_H).move_to(OWL_AT)
             anims.append(FadeIn(self.owl, scale=0.3, rate_func=rate_functions.ease_out_back))
         if len(self.talk):
             anims.append(FadeIn(self.talk, scale=0.3, rate_func=rate_functions.ease_out_back))
@@ -521,7 +542,10 @@ class Video(Scene):
 
         def move(m, dt):
             t[0] += dt
-            m.move_to(OWL_AT + UP * 0.07 * np.sin(5 * t[0]))
+            # đi qua lại nhẹ nhàng, nhún chân từng bước và thỉnh thoảng nhảy lên
+            x = 0.5 * np.sin(0.75 * t[0])
+            y = 0.06 * abs(np.sin(5 * t[0])) + 0.1 * max(np.sin(0.9 * t[0] + 1.0), 0) ** 6 + 0.12 * np.sin(0.4 * t[0])
+            m.move_to(OWL_AT + np.array([x, y, 0]))
 
         owl.add_updater(move)
 
