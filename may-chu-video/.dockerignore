@@ -4,5 +4,6 @@
 !*.py
 !assets/stickers/*.png
 !assets/stickers/*/*.png
+!assets/stickers/**
 !Dockerfile.base
 !Dockerfile.app

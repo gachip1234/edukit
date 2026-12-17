@@ -37,9 +37,11 @@ SPLIT = HAS_FIG or any((SCRIPT.get("visuals") or {}).values())  # có hình bên
 MASCOT = read_options(JOB).get("mascot") or "cu"
 STICKERS = Path(__file__).parent / "assets" / "stickers" / ("" if MASCOT == "cu" else MASCOT)
 if not (STICKERS / "chao.png").exists():  # linh thú chưa có bộ ảnh thì dùng cú
+    print(f"CẢNH BÁO: thiếu ảnh linh thú '{MASCOT}', dùng cú.", file=sys.stderr, flush=True)
+    MASCOT = "cu"
     STICKERS = Path(__file__).parent / "assets" / "stickers"
 OWL_AT = np.array([-5.6, -2.95, 0])
-FACING = {"cu": 1, "meo": -1, "cao": -1, "gau": 1, "tho": 1}  # ảnh gốc của từng linh thú nhìn về bên nào
+FACING = {"cu": -1, "meo": -1, "cao": -1, "gau": 1, "tho": -1}  # ảnh gốc của từng linh thú nhìn về bên nào
 OWL_H = 1.4  # cú nhỏ gọn, đi dạo quanh góc dưới bên trái
 BUBBLE_AT = np.array([-3.6, -2.55, 0]) if SPLIT else np.array([-5.7, -1.45, 0])
 PIN_AT, PIN_W = (np.array([-3.35, -2.75, 0]), 2.6) if SPLIT else (np.array([-5.6, -1.15, 0]), 2.2)
