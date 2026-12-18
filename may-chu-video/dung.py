@@ -20,6 +20,15 @@ JOB = os.environ["JOB"]
 SCRIPT = json.load(open(f"{JOB}/script.json", encoding="utf-8"))
 AUDIO = json.load(open(f"{JOB}/audio.json"))
 
+# chỉ đổi cảnh khi sang câu mới: các cảnh liên tiếp của cùng một câu dùng chung tiêu đề (part) của cảnh đầu câu,
+# dù kịch bản có ghi lệch (ví dụ "Câu a" rồi "Câu a - tính BC")
+_prev_q = _prev_part = None
+for _sc in SCRIPT["scenes"]:
+    _q = _sc.get("question") or ""
+    if _q and _q == _prev_q and _prev_part:
+        _sc["part"] = _prev_part
+    _prev_q, _prev_part = _q, _sc["part"]
+
 config.background_color = "#0d1726"
 GOLD_K, CORAL, TEAL, SKY, MUTED, PAPER = "#FFC857", "#FF7F6B", "#4ECDC4", "#6FA8FF", "#8A97AD", "#13233a"
 PAD = 0.45
