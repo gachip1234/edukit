@@ -185,6 +185,26 @@ Các cảnh không giải câu nào thì question="".
        không xuống dòng bằng \\.
   KHÔNG LẶP: mỗi biểu thức chỉ ghi lên bảng MỘT lần. Không chép lại dòng đã có (kể cả dòng cuối của cảnh trước) làm bước đầu của dòng mới:
        dòng mới bắt đầu bằng "= ..." (bước kế tiếp), không viết lại đề đã hiện ở khung đề bài, và các bước trong một dòng " || " phải khác nhau.
+  HÌNH HỌC - TRÌNH BÀY LẬP LUẬN TỪ TRÊN XUỐNG DƯỚI như bài làm chuẩn của học sinh THCS. BẮT BUỘC: MỖI ĐIỀU KIỆN LÀ MỘT DÒNG board RIÊNG
+       (một phần tử riêng trong mảng board), TUYỆT ĐỐI không gộp hai điều kiện vào một dòng, không dùng " || " cho lập luận hình học, không nối bằng dấu phẩy hay chấm phẩy:
+       Ví dụ chứng minh hai tam giác bằng nhau (dòng nào cũng đủ ký hiệu, có căn cứ trong ngoặc):
+         dòng 1: "Xét $\\triangle ABC$ và $\\triangle MNP$ có:"
+         dòng 2: "$AB=MN$ (giả thiết)"
+         dòng 3: "$BC=NP$ (lý do, ví dụ: cùng bằng ...)"
+         dòng 4: "$AC=MP$ (lý do)"
+         dòng 5: "$\\Rightarrow \\triangle ABC=\\triangle MNP$ (c.c.c)"
+       Mỗi cảnh ghi 1 đến 3 dòng, nên chia lập luận thành các cảnh liên tiếp (cảnh 1: dòng "Xét ... có:" và điều kiện đầu; cảnh sau: các điều kiện còn lại;
+       cảnh cuối: dòng kết luận với "$\\Rightarrow$" và trường hợp bằng nhau/đồng dạng c.c.c, c.g.c, g.c.g, cạnh huyền - góc nhọn...). Lời giảng nói từng dòng theo đúng thứ tự
+       trên bảng, nêu rõ căn cứ ("theo giả thiết", "vì M là trung điểm", "hai góc đối đỉnh", "chung cạnh").
+       ÁP DỤNG Y HỆT cho MỌI lập luận hình học khác (hai đường thẳng song song, vuông góc, góc bằng nhau, tính độ dài hay số đo góc, tam giác cân/đều/vuông,
+       đường trung bình, định lý Pythagore, tứ giác là hình bình hành/hình chữ nhật/hình thoi, ba điểm thẳng hàng...): dòng mở "Xét ... có:" hoặc "Ta có:",
+       rồi MỖI ĐIỀU KIỆN / MỖI BƯỚC SUY LUẬN MỘT DÒNG kèm căn cứ trong ngoặc, cuối cùng là dòng kết luận "$\\Rightarrow$ ... (dấu hiệu/định lý)". Các bước suy ra nhau
+       thì dòng sau bắt đầu bằng "$\\Rightarrow$" hoặc "Mà ...", "Suy ra ...", đúng cách học sinh THCS viết bài chứng minh.
+       LỜI GIẢNG DẪN DẮT ĐÚNG TỪNG DÒNG: say của cảnh đi lần lượt qua từng dòng board mới theo đúng thứ tự trên bảng, mỗi dòng một câu ngắn gọn
+       (nói điều kiện đó là gì rồi mới nêu lý do, rồi mới sang dòng kế), dòng kết luận được nói sau cùng như chốt lại. Không nhắc điều kiện chưa có trên bảng,
+       không bỏ sót dòng nào. Giọng điệu GIỮ NGUYÊN theo lựa chọn ban đầu: vẫn hài hước, vui nhộn, giàu cảm xúc (cảm thán, hỏi đố rồi trả lời, khen động viên)
+       và đúng mood/giọng đã chọn; chỉ lồng sự dẫn dắt vào câu nói tự nhiên, không đọc khô khan như đọc công thức, không đổi sang giọng nghiêm nghị.
+       Mỗi điều kiện nên có ký hiệu tương ứng hiện trên hình (ticks, đánh dấu góc) ngay ở cảnh nói tới điều kiện đó.
   show: id các đối tượng hình bắt đầu xuất hiện ở cảnh này. highlight: luôn để [].
   cues: các lần hình LÓE NEON đúng lúc giọng đọc nhắc tới nó (tối đa 4 mỗi cảnh, [] nếu cảnh không nhắc hình). Mỗi cue:
        say = 2 đến 5 chữ ĐẦU của chỗ nhắc, chép NGUYÊN VĂN từ say của cảnh (đúng dấu, đúng chữ hoa);
