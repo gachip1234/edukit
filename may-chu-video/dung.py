@@ -232,7 +232,8 @@ class Video(Scene):
             # ---- sang phần mới: lật trang, dọn sạch chữ cũ rồi mới giảng tiếp
             if new_part:
                 # chỉ phần lớn (Mở đầu, Đề bài, Tổng kết...) mới lật trang; chuyển giữa các câu/ý thì đổi tiêu đề nhẹ nhàng
-                soft = SUB_PART.match(sc["part"]) and SUB_PART.match(part or "") and started
+                # bài hình học (có hình bên trái): không lật trang, hình giữ nguyên, chỉ đổi tiêu đề nhẹ
+                soft = started and (HAS_FIG or (SUB_PART.match(sc["part"]) and SUB_PART.match(part or "")))
                 part = sc["part"]
                 sheets = None if soft else self.cover_in(part)
                 old = [m for m in (intro, underline, header, frame, board, note) if m is not None]
