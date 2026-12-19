@@ -66,7 +66,9 @@ def safe(s):
         raise ValueError(f"Lệnh LaTeX bị cấm trong: {s}")
     # % và # chưa thoát sẽ làm LaTeX nuốt mất phần sau hoặc báo lỗi
     s = s.replace("°", r"\ensuremath{^\circ}")  # phông chữ không có dấu độ: để nguyên là mất
-    return re.sub(r"(?<!\\)([%#])", r"\\\1", s)
+    s = re.sub(r"(?<!\\)([%#])", r"\\\1", s)
+    # công thức trong dòng ($...$) mặc định ở cỡ chữ nhỏ (phân số, tổng bị co lại): ép cỡ hiển thị cho đồng đều
+    return re.sub(r"(?<![\\$])\$(?!\$)([^$]*?)(?<!\\)\$", lambda m: "$\\displaystyle " + m.group(1) + "$", s)
 
 
 def para(s, size, color=WHITE, width=BOARD_W):
@@ -461,20 +463,32 @@ class Video(Scene):
                 if not hasattr(board, "seen"):
                     board.seen = set()
                 parts = []
-                for part in (p.strip() for p in line.split("||")):
-                    key_ = re.sub(r"\\(left|right|,|;|!|quad)|[\s$]", "", part).lstrip("=")
-                    if part and key_ not in board.seen:
+                for piece in (p.strip() for p in line.split("||")):
+                    key_ = re.sub(r"\\(left|right|,|;|!|quad)|[\s$]", "", piece).lstrip("=")
+                    if piece and key_ not in board.seen:
                         board.seen.add(key_)
-                        parts.append(part)
+                        parts.append(piece)
                 if not parts:
                     continue
-                stages = [para(part, 32) for part in parts]
+                stages = [para(piece, 32) for piece in parts]
                 m = stages[0]
                 tall = max(s_.height for s_ in stages)
                 if cursor - tall < BOARD_BOTTOM and len(board):
-                    self.play(slide_out(board), run_time=0.45)
-                    used += 0.45
-                    board, cursor = VGroup(), top
+                    if is_quiz():
+                        self.play(slide_out(board), run_time=0.45)
+                        used += 0.45
+                        board, cursor = VGroup(), top
+                    else:  # tự luận: viết liền từ trên xuống như vở, hết chỗ thì đẩy các dòng cũ lên, dòng trên cùng trôi mất
+                        lift = BOARD_BOTTOM - (cursor - tall)
+                        gone = [x for x in board if x.get_top()[1] + lift > top + 0.05]
+                        keep = [x for x in board if x not in gone]
+                        anims = [FadeOut(x, shift=UP * lift) for x in gone]
+                        if keep:
+                            anims.append(VGroup(*keep).animate.shift(UP * lift))
+                        self.play(*anims, run_time=0.5)
+                        board.remove(*gone)
+                        used += 0.5
+                        cursor = cursor + lift if len(board) else top
                 m.move_to([BOARD_X, cursor, 0], aligned_edge=UL)
                 cursor -= tall + 0.28
                 board.add(m)
@@ -573,12 +587,15 @@ class Video(Scene):
         return 2.1
 
     def header(self, name):
+        if not is_quiz():  # tự luận: không chèn tiêu đề phần, chỉ có nội dung giải
+            return Dot([-6.7, 3.55, 0], radius=0.01).set_opacity(0)
         tex = Tex(r"\textbf{" + upper(safe(name)) + "}", tex_template=TPL, font_size=30, color=TEAL)
         return tex.move_to([-6.7, 3.55, 0], aligned_edge=UL)
 
     def cover_in(self, name):
         """Ba dải màu quét vào che kín trang cũ, hiện tên phần mới."""
-        label = Tex(r"\textbf{" + upper(safe(name)) + "}", tex_template=TPL, font_size=64, color=GOLD_K)
+        label = (Tex(r"\textbf{" + upper(safe(name)) + "}", tex_template=TPL, font_size=64, color=GOLD_K)
+                 if is_quiz() else VGroup())  # tự luận: màn chuyển trang không ghi tên phần
         sheets = curtain(label)
         for sheet in sheets:
             sheet.shift(RIGHT * 17)
