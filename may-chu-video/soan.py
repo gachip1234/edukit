@@ -230,6 +230,10 @@ Các cảnh không giải câu nào thì question="".
   answer: chỉ dùng cho đề trắc nghiệm (xem hướng dẫn riêng); mọi bài khác để "".
 - visuals: CHỈ dùng cho bài toán THỰC TẾ không cần figure (nếu có figure thì pictures, solids, facts đều rỗng, chart=null).
   pictures: tối đa 3 tranh gợi cảnh; prompt viết tiếng Anh, tả vật và hành động, TUYỆT ĐỐI không yêu cầu chữ hay số.
+            MINH HỌA BÀI THỰC TẾ: nếu đề có hình/ảnh minh họa (trong ảnh, PDF hay mô tả), pictures và solids phải VẼ LẠI ĐÚNG như trong đề
+            (cùng vật, cùng bố cục, cùng số lượng, tả đúng chi tiết thấy trong hình). Nếu đề KHÔNG có hình, vẫn phải tự thêm 2 đến 3 tranh minh họa
+            sinh động, vui mắt theo tình huống của đề (nhân vật, đồ vật, khung cảnh trong đề) để video không khô khan; không để pictures rỗng
+            với bài thực tế. Tranh chỉ minh họa tình huống, không chứa số liệu hay kết quả.
   solids: khối hình học trong bài (sphere, cylinder, cone, box). r, d, h là nhãn kích thước lấy đúng từ đề, ví dụ
           "6 cm" (r = bán kính, d = đường kính, h = chiều cao; box: r = dài, d = rộng); không có thì "". name: tên ngắn
           ("Trái dừa", "Ly nước"). skin: "dua" nếu khối đó là trái dừa (sphere), "ly" nếu là ly/cốc (cylinder),

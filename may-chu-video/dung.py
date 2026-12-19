@@ -231,20 +231,22 @@ class Video(Scene):
         if intro.width > 12:
             intro.scale_to_fit_width(12)
 
-        header, part, frame, frame_key = None, None, None, None
+        header, part, frame, frame_key, last_q = None, None, None, None, None
         board, cursor, shown, read, timeline, started = VGroup(), 0.0, set(), [], [], False
         plan = show_plan(SCRIPT["scenes"], getattr(self, "objs", {}))
         for i, (sc, au) in enumerate(zip(SCRIPT["scenes"], AUDIO)):
             opening = i == 0 and sc["read"] < 0
-            new_part = i > 0 and sc["part"] != part
+            qnow = sc.get("question") or ""
+            flip = bool(qnow) and qnow != last_q  # sang câu mới: lần chuyển cảnh DUY NHẤT của câu đó
+            if qnow:
+                last_q = qnow
+            new_part = i > 0 and (sc["part"] != part or flip)
 
-            # ---- sang phần mới: lật trang, dọn sạch chữ cũ rồi mới giảng tiếp
+            # ---- chỉ lật trang (3 dải màu) đúng một lần khi sang câu mới; các lần đổi phần khác chỉ đổi tiêu đề nhẹ
             if new_part:
-                # chỉ phần lớn (Mở đầu, Đề bài, Tổng kết...) mới lật trang; chuyển giữa các câu/ý thì đổi tiêu đề nhẹ nhàng
-                # bài hình học (có hình bên trái): không lật trang, hình giữ nguyên, chỉ đổi tiêu đề nhẹ
-                soft = started and (HAS_FIG or (SUB_PART.match(sc["part"]) and SUB_PART.match(part or "")))
+                soft = started and not flip
                 part = sc["part"]
-                sheets = None if soft else self.cover_in(part)
+                sheets = self.cover_in(part) if flip else None
                 old = [m for m in (intro, underline, header, frame, board, note) if m is not None]
                 if soft:
                     gone = [m for m in (*old, *self.talk) if m is not header]
@@ -253,6 +255,9 @@ class Video(Scene):
                     self.play(FadeIn(new_head, shift=RIGHT * 0.2), run_time=0.3)
                     self.remove(*old, *self.talk, header)
                     header = new_head
+                elif sheets is None:  # vào trang đầu sau phần chào, chưa phải câu nào: mờ dần, không lật trang
+                    self.play(FadeOut(Group(*old, *self.talk)), run_time=0.4)
+                    self.remove(*old, *self.talk)
                 else:
                     self.remove(*old, *self.talk)
                 if len(board):
@@ -267,7 +272,10 @@ class Video(Scene):
                         self.add(title, under_title, *([divider] if SPLIT else []))
                     header = self.header(part)
                     self.add(header)
-                    self.cover_out(sheets)
+                    if sheets is not None:
+                        self.cover_out(sheets)
+                    else:
+                        self.wait(0.2)
 
             start = self.renderer.time
             self.add_sound(au["file"])
