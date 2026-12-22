@@ -3,15 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f1f5f9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0a0f1c" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f6fc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
     <script>
-      // Áp dụng chế độ Sáng/Tối trước khi vẽ trang để không bị chớp màu
-      try {
-        var t = localStorage.getItem('edukit_theme') || 'system';
-        var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-        if (dark) document.documentElement.classList.add('dark');
-      } catch (e) {}
+      // Áp dụng mẫu giao diện và Sáng/Tối trước khi vẽ trang để không bị chớp
+      (function () {
+        var theme = null, tpl = null;
+        try {
+          theme = localStorage.getItem('edukit_theme');
+          tpl = localStorage.getItem('edukit_ui_template');
+        } catch (e) {}
+        var bg = {
+          'hoc-thuat': ['#f3f6fc', '#0b1120'],
+          'kinh-mo': ['#eef0ff', '#0d0a22'],
+          'giay-am': ['#f7f0e1', '#0f1f1b'],
+          'toi-gian': ['#fafafa', '#09090b']
+        };
+        if (!Object.prototype.hasOwnProperty.call(bg, tpl)) tpl = 'hoc-thuat';
+        var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        var root = document.documentElement;
+        root.setAttribute('data-template', tpl);
+        if (dark) root.classList.add('dark');
+        var metas = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', bg[tpl][dark ? 1 : 0]);
+      })();
     </script>
     <title>EduKit – Công cụ dạy học trực quan | Vẽ hình học, xuất PNG trong suốt</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">

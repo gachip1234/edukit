@@ -1,8 +1,10 @@
 import React, { Activity, Suspense, lazy, useEffect, useState } from 'react';
 import { useRoute } from './router';
+import { DashboardShell } from './DashboardShell';
 import { HomePage } from './HomePage';
 import { SubjectPage } from './SubjectPage';
 import { SUBJECTS, TOOLS, type ToolId } from '../tools/registry';
+import { recordToolOpen } from '../utils/recentTools';
 
 /** Mã của mỗi công cụ chỉ được tải khi mở công cụ đó lần đầu */
 const TOOL_COMPONENTS: Record<ToolId, React.LazyExoticComponent<React.ComponentType>> = {
@@ -15,7 +17,11 @@ const TOOL_COMPONENTS: Record<ToolId, React.LazyExoticComponent<React.ComponentT
 };
 
 const Loading = () => (
-  <div role="status" className="flex items-center justify-center text-sm font-medium text-slate-500" style={{ height: 'var(--app-h, 100%)' }}>
+  <div
+    role="status"
+    className="flex items-center justify-center text-sm font-medium text-(--ui-text-muted)"
+    style={{ height: 'var(--app-h, 100%)' }}
+  >
     Đang mở công cụ…
   </div>
 );
@@ -29,6 +35,10 @@ export const Root: React.FC = () => {
   const [opened, setOpened] = useState<ToolId[]>([]);
   if (activeTool && !opened.includes(activeTool)) setOpened([...opened, activeTool]);
 
+  useEffect(() => {
+    if (activeTool) recordToolOpen(activeTool);
+  }, [activeTool]);
+
   const title =
     route.page === 'tool'
       ? TOOLS.find((t) => t.id === route.tool)!.name
@@ -41,8 +51,11 @@ export const Root: React.FC = () => {
 
   return (
     <>
-      {route.page === 'home' && <HomePage />}
-      {route.page === 'subject' && <SubjectPage subjectId={route.subject} />}
+      {route.page !== 'tool' && (
+        <DashboardShell route={route}>
+          {route.page === 'home' ? <HomePage /> : <SubjectPage subjectId={route.subject} />}
+        </DashboardShell>
+      )}
       {opened.map((id) => {
         const Tool = TOOL_COMPONENTS[id];
         return (
