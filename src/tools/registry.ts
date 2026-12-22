@@ -10,7 +10,7 @@ import suArt from '../app/art/lich-su-dia-li.svg';
 import chungArt from '../app/art/dung-chung.svg';
 
 export type SubjectId = 'toan' | 'khoa-hoc-tu-nhien' | 'tin-hoc' | 'lich-su-dia-li' | 'dung-chung';
-export type ToolId = 'hinh-phang' | 'hinh-khong-gian' | 'hinh-thuc-te' | 'co-mai-linh' | 'tao-de-kiem-tra';
+export type ToolId = 'hinh-phang' | 'hinh-khong-gian' | 'hinh-thuc-te' | 'co-mai-linh' | 'tao-de-kiem-tra' | 'dong-thoi-gian';
 
 export interface Subject {
   id: SubjectId;
@@ -73,7 +73,7 @@ export const SUBJECTS: Subject[] = [
     id: 'lich-su-dia-li',
     name: 'Lịch sử và Địa lí',
     description: 'Công cụ minh họa thời gian và không gian.',
-    planned: ['Dòng thời gian', 'Bản đồ ghi chú'],
+    planned: ['Bản đồ ghi chú'],
     art: suArt,
     tint: 'bg-[#ffedd5]',
     badge: 'bg-[#ffedd5] text-[#9a3412]',
@@ -130,6 +130,14 @@ export const TOOLS: ToolInfo[] = [
     name: 'Tạo đề kiểm tra',
     summary: 'Ma trận → đề Word và PDF',
     description: 'Nạp ma trận, bản đặc tả và định hướng; AI soạn câu hỏi theo từng ô; xuất đề, đáp án, ma trận ra Word và PDF theo mẫu chọn được.',
+    isNew: true,
+  },
+  {
+    id: 'dong-thoi-gian',
+    subject: 'lich-su-dia-li',
+    name: 'Dòng thời gian',
+    summary: 'Trục thời gian, xuất ảnh PNG',
+    description: 'Nhập mốc và sự kiện, vẽ trục ngang hoặc dọc, chia đều hoặc theo tỉ lệ năm. AI gợi ý mốc theo bài học; lưu tệp và xuất ảnh nền trong suốt.',
     isNew: true,
   },
 ];
