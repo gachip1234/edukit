@@ -1,149 +1,294 @@
-import React, { useState } from 'react';
-import { Search } from 'lucide-react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import { ArrowRight, Clapperboard } from 'lucide-react';
 import heroArt from './art/hero.svg';
-import { AppHeader } from './AppHeader';
 import { ToolThumb } from './ToolThumb';
 import { subjectHref, toolHref } from './router';
-import { SUBJECTS, TOOLS, toolsOf, type Subject } from '../tools/registry';
+import { SUBJECTS, TOOLS } from '../tools/registry';
+import {
+  buildDashboardItems,
+  getDashboardStats,
+  getGreeting,
+  searchDashboard,
+  type DashboardItem,
+  type SubjectFilter,
+} from '../utils/dashboardSearch';
+import { getRecentToolsSnapshot, subscribeRecentTools } from '../utils/recentTools';
 
-/** Bỏ dấu tiếng Việt để tìm "hinh" vẫn ra "Hình" */
-const fold = (s: string) =>
-  s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+const VIDEO_ENABLED = Boolean(import.meta.env.DEV || import.meta.env.VITE_VIDEO_API);
 
-const FACE: React.CSSProperties = { backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' };
+const staggerStyle = (index: number): React.CSSProperties =>
+  ({ '--i': Math.min(index, 8) }) as React.CSSProperties;
 
-/** Thẻ môn học kiểu flash card: bấm để lật */
-const SubjectCard: React.FC<{ subject: Subject }> = ({ subject }) => {
-  const [flipped, setFlipped] = useState(false);
-  const tools = toolsOf(subject.id);
-  const items = tools.length > 0 ? tools.map((t) => t.name) : subject.planned;
-  const face = 'absolute inset-0 rounded-3xl transition-[visibility] duration-0 delay-300 motion-reduce:delay-0';
-
-  return (
-    <div className="h-[360px]" style={{ perspective: 1200 }}>
-      <div
-        className="relative w-full h-full transition-transform duration-600 motion-reduce:transition-none"
-        style={{ transformStyle: 'preserve-3d', transform: flipped ? 'rotateY(180deg)' : 'none' }}
-      >
-        <button
-          type="button"
-          onClick={() => setFlipped(true)}
-          inert={flipped}
-          aria-label={`Lật thẻ ${subject.name}`}
-          className={`${face} w-full p-3 flex flex-col gap-3 text-left bg-white border border-slate-200 shadow-lg cursor-pointer hover:shadow-xl ${flipped ? 'invisible' : 'visible'}`}
-          style={FACE}
-        >
-          <span className={`flex w-full h-[220px] shrink-0 rounded-2xl overflow-hidden ${subject.tint}`}>
-            <img src={subject.art} alt="" className="w-full h-full object-contain" />
-          </span>
-          <span className="flex flex-col gap-2 px-1.5">
-            <strong className="text-lg text-slate-900">{subject.name}</strong>
-            <span className="flex items-center justify-between gap-2">
-              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${subject.badge}`}>
-                {tools.length > 0 ? `${tools.length} công cụ` : 'Sắp có'}
-              </span>
-              <span className="text-xs text-slate-500">Bấm để lật</span>
-            </span>
-          </span>
-        </button>
-
-        <div
-          inert={!flipped}
-          className={`${face} p-5 flex flex-col gap-3 text-white ${subject.solid} ${flipped ? 'visible' : 'invisible'}`}
-          style={{ ...FACE, transform: 'rotateY(180deg)' }}
-        >
-          <strong className="text-lg">{subject.name}</strong>
-          <p className="text-sm leading-relaxed">{subject.description}</p>
-          <div className="flex-1 text-sm">
-            {tools.length === 0 && <div className="font-semibold mb-1">Dự kiến:</div>}
-            <ul className="list-disc pl-5 leading-7">
-              {items.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-          {tools.length > 0 ? (
-            <a href={subjectHref(subject.id)} className={`h-11 shrink-0 rounded-xl bg-[#fff] text-sm font-bold flex items-center justify-center ${subject.solidText}`}>
-              Vào môn {subject.name}
-            </a>
-          ) : (
-            <span className="text-sm font-semibold">Đang chờ phát triển</span>
-          )}
-          <button type="button" onClick={() => setFlipped(false)} className="h-11 shrink-0 rounded-xl border border-white/80 text-sm font-semibold cursor-pointer hover:bg-white/10">
-            Lật lại
-          </button>
-        </div>
-      </div>
+/** Thẻ công cụ dùng chung cho Trang chủ và kết quả tìm kiếm */
+export const ToolCard: React.FC<{ item: DashboardItem; index?: number }> = ({ item, index = 0 }) => (
+  <a
+    href={item.href}
+    style={staggerStyle(index)}
+    className="ui-card ui-card-interactive ui-enter p-5 flex flex-col gap-3.5 min-w-0 group"
+  >
+    <div className="h-32 ui-control bg-(--ui-accent-soft) text-(--ui-accent-text) flex items-center justify-center p-3 overflow-hidden">
+      {item.kind === 'tool' ? (
+        <ToolThumb id={item.toolId} className="w-40 h-24" />
+      ) : (
+        <Clapperboard className="w-12 h-12" aria-hidden="true" />
+      )}
     </div>
-  );
-};
 
+    <div className="flex items-center flex-wrap gap-1.5">
+      <span className="text-xs font-semibold px-2.5 py-0.5 ui-pill bg-(--ui-surface-2) text-(--ui-text-muted)">
+        {item.subjectName}
+      </span>
+      {item.isNew && (
+        <span className="text-xs font-semibold px-2.5 py-0.5 ui-pill bg-(--ui-accent-soft) text-(--ui-accent-text)">
+          Mới
+        </span>
+      )}
+    </div>
+
+    <div className="flex-1 flex flex-col gap-1 min-w-0">
+      <strong className="text-base font-bold text-(--ui-text) leading-snug">{item.name}</strong>
+      <p className="text-sm text-(--ui-text-muted) leading-relaxed">{item.summary}</p>
+    </div>
+
+    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-(--ui-accent-text) pt-1">
+      Mở công cụ
+      <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+    </span>
+  </a>
+);
+
+/** Nội dung Trang chủ dạng Dashboard (đặt bên trong DashboardShell) */
 export const HomePage: React.FC = () => {
-  const [query, setQuery] = useState('');
-  const q = fold(query.trim());
-  const results = q
-    ? TOOLS.filter((t) => fold(`${t.name} ${t.summary} ${SUBJECTS.find((s) => s.id === t.subject)!.name}`).includes(q))
-    : TOOLS;
+  const allItems = useMemo(() => buildDashboardItems({ videoEnabled: VIDEO_ENABLED }), []);
+  const stats = useMemo(() => getDashboardStats(allItems), [allItems]);
+  const [greeting] = useState(() => getGreeting(new Date()));
+  const recentEntries = useSyncExternalStore(subscribeRecentTools, getRecentToolsSnapshot);
+  const [subjectFilter, setSubjectFilter] = useState<SubjectFilter>('all');
+
+  const subjectsWithTools = useMemo(
+    () => SUBJECTS.filter((s) => allItems.some((item) => item.subjectId === s.id)),
+    [allItems],
+  );
+
+  const filteredTools = useMemo(
+    () => searchDashboard(allItems, '', subjectFilter),
+    [allItems, subjectFilter],
+  );
+
+  const recentTools = useMemo(
+    () =>
+      recentEntries
+        .map((entry) => {
+          const tool = TOOLS.find((t) => t.id === entry.id);
+          if (!tool) return null;
+          const subject = SUBJECTS.find((s) => s.id === tool.subject);
+          return { tool, subjectName: subject?.name ?? '' };
+        })
+        .filter((x): x is { tool: (typeof TOOLS)[number]; subjectName: string } => x !== null),
+    [recentEntries],
+  );
 
   return (
-    <div className="overflow-y-auto bg-slate-50" style={{ height: 'var(--app-h, 100%)' }}>
-      <AppHeader>
-        <label className="flex items-center gap-2 h-11 w-full md:w-72 px-3.5 rounded-xl border border-slate-300 bg-white focus-within:border-blue-600">
-          <Search className="w-4 h-4 text-slate-500 shrink-0" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Tìm công cụ"
-            placeholder="Tìm công cụ…"
-            className="flex-1 min-w-0 bg-transparent text-sm outline-none select-text"
-          />
-        </label>
-      </AppHeader>
+    <>
+      {/* 1. Hero chào theo khung giờ */}
+      <section
+        style={staggerStyle(0)}
+        className="ui-hero ui-enter px-6 lg:px-10 py-6 lg:py-8 short:p-3 flex flex-wrap items-center justify-between gap-6 short:gap-3"
+      >
+        <div className="flex-[1_1_300px] min-w-0 flex flex-col items-start gap-3.5 short:flex-row short:items-center short:justify-between short:gap-3">
+          <div className="flex flex-col gap-2.5 min-w-0">
+            <h1 className="text-2xl lg:text-4xl short:text-[18px] font-bold leading-tight">
+              {greeting}, thầy/cô!
+            </h1>
+            <p className="text-sm lg:text-base leading-relaxed opacity-95 max-w-xl short:hidden">
+              Chọn công cụ, dựng hình minh họa rồi sao chép sang Word hoặc PowerPoint.
+            </p>
+          </div>
+          <a
+            href={subjectHref('toan')}
+            style={{ background: 'var(--ui-on-hero)', color: 'var(--ui-hero-from)' }}
+            className="min-h-11 px-5 ui-control text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 transition-opacity hover:opacity-90"
+          >
+            Khám phá môn Toán
+            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </a>
+        </div>
+        <img
+          src={heroArt}
+          alt=""
+          className="flex-[0_1_340px] min-w-0 w-full max-w-[340px] h-auto hidden sm:block short:hidden"
+        />
+      </section>
 
-      <main className="max-w-[1120px] mx-auto px-4 md:px-8 py-6 md:py-8 flex flex-col gap-7">
-        {!q && (
-          <section className="rounded-3xl bg-blue-600 text-white px-6 md:px-10 py-6 flex flex-wrap items-center gap-6">
-            <div className="flex-[1_1_320px] flex flex-col items-start gap-3.5">
-              <h1 className="text-2xl md:text-4xl font-bold leading-tight">Hôm nay thầy/cô cần công cụ gì?</h1>
-              <p className="text-sm md:text-base leading-relaxed">Chọn môn học, mở công cụ, sao chép hình sang Word hoặc PowerPoint.</p>
-              <a href={subjectHref('toan')} className="h-12 px-5 rounded-2xl bg-[#fff] text-[#1d4ed8] text-sm font-bold flex items-center">
-                Khám phá môn Toán
-              </a>
-            </div>
-            <img src={heroArt} alt="" className="flex-[0_1_400px] min-w-0 w-full max-w-[400px] h-auto hidden sm:block" />
-          </section>
-        )}
+      {/* 2. Ba thẻ số liệu tổng quan */}
+      <section aria-label="Tổng quan" style={staggerStyle(1)} className="ui-enter grid grid-cols-3 gap-2.5 lg:gap-4">
+        <div className="ui-card p-3 lg:p-5 flex flex-col gap-1 min-w-0">
+          <span className="text-xl lg:text-3xl font-bold text-(--ui-text) tabular-nums">{stats.subjectCount}</span>
+          <span className="text-xs lg:text-sm font-medium text-(--ui-text-muted) leading-snug">Môn học</span>
+        </div>
+        <div className="ui-card p-3 lg:p-5 flex flex-col gap-1 min-w-0">
+          <span className="text-xl lg:text-3xl font-bold text-(--ui-accent-text) tabular-nums">{stats.toolCount}</span>
+          <span className="text-xs lg:text-sm font-medium text-(--ui-text-muted) leading-snug">Công cụ sẵn sàng</span>
+        </div>
+        <div className="ui-card p-3 lg:p-5 flex flex-col gap-1 min-w-0">
+          <span className="text-xl lg:text-3xl font-bold text-(--ui-text) tabular-nums">{stats.newCount}</span>
+          <span className="text-xs lg:text-sm font-medium text-(--ui-text-muted) leading-snug">Công cụ mới</span>
+        </div>
+      </section>
 
-        {!q && (
-          <section className="flex flex-col gap-3.5">
-            <h2 className="text-xl font-bold text-slate-900">Môn học</h2>
-            <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(230px,1fr))]">
-              {SUBJECTS.map((s) => (
-                <SubjectCard key={s.id} subject={s} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        <section className="flex flex-col gap-3" aria-live="polite">
-          <h2 className="text-base font-semibold text-slate-900">{q ? 'Kết quả tìm kiếm' : 'Mở nhanh'}</h2>
-          {results.length === 0 && <p className="text-sm text-slate-600">Chưa có công cụ phù hợp với “{query.trim()}”.</p>}
-          <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
-            {results.map((t) => (
-              <a key={t.id} href={toolHref(t.id)} className="flex items-center gap-4 p-5 rounded-2xl bg-white border border-slate-200 hover:border-blue-400 transition-colors">
-                <ToolThumb id={t.id} className="w-[72px] h-14 shrink-0 text-blue-600" />
-                <span className="flex flex-col gap-1 min-w-0">
-                  <strong className="text-base text-slate-900">{t.name}</strong>
-                  <span className="text-[13px] text-slate-600">
-                    {SUBJECTS.find((s) => s.id === t.subject)!.name} · {t.summary}
-                  </span>
+      {/* 3. Vừa dùng gần đây (chỉ hiện khi có lịch sử) */}
+      {recentTools.length > 0 && (
+        <section style={staggerStyle(2)} className="ui-enter flex flex-col gap-3">
+          <h2 className="text-lg font-bold text-(--ui-text)">Vừa dùng gần đây</h2>
+          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] sm:overflow-visible">
+            {recentTools.map(({ tool, subjectName }) => (
+              <a
+                key={tool.id}
+                href={toolHref(tool.id)}
+                className="ui-card ui-card-interactive shrink-0 w-[232px] sm:w-auto p-3.5 min-h-[68px] flex items-center gap-3 min-w-0"
+              >
+                <span className="w-14 h-11 ui-control bg-(--ui-accent-soft) text-(--ui-accent-text) flex items-center justify-center shrink-0 p-1">
+                  <ToolThumb id={tool.id} className="w-12 h-9" />
+                </span>
+                <span className="flex flex-col min-w-0">
+                  <strong className="text-sm font-bold text-(--ui-text) truncate">{tool.name}</strong>
+                  <span className="text-xs text-(--ui-text-muted) truncate">{subjectName}</span>
                 </span>
               </a>
             ))}
           </div>
         </section>
-      </main>
-    </div>
+      )}
+
+      {/* 4. Lưới Môn học (bấm thẳng vào môn, không lật 3D) */}
+      <section style={staggerStyle(3)} className="ui-enter flex flex-col gap-3.5">
+        <h2 className="text-lg font-bold text-(--ui-text)">Môn học</h2>
+        <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))]">
+          {SUBJECTS.map((subject) => {
+            const subjectItems = allItems.filter((item) => item.subjectId === subject.id);
+            const hasTools = subjectItems.length > 0;
+            const previewNames = subjectItems.slice(0, 3).map((item) => item.name);
+            const remaining = subjectItems.length - previewNames.length;
+
+            const inner = (
+              <>
+                <div className={`h-32 ui-control overflow-hidden flex items-center justify-center p-2 ${subject.tint}`}>
+                  <img src={subject.art} alt="" className="w-full h-full object-contain" />
+                </div>
+
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <strong className="text-base font-bold text-(--ui-text) leading-snug">{subject.name}</strong>
+                  <span
+                    className={`text-xs font-bold px-2.5 py-0.5 ui-pill shrink-0 ${
+                      hasTools ? subject.badge : 'bg-(--ui-surface-2) text-(--ui-text-muted)'
+                    }`}
+                  >
+                    {hasTools ? `${subjectItems.length} công cụ` : 'Sắp có'}
+                  </span>
+                </div>
+
+                <div className="flex-1 text-xs text-(--ui-text-muted) leading-relaxed">
+                  {hasTools ? (
+                    <ul className="flex flex-col gap-0.5">
+                      {previewNames.map((name) => (
+                        <li key={name} className="truncate">
+                          • {name}
+                        </li>
+                      ))}
+                      {remaining > 0 && <li className="font-medium">+{remaining} công cụ khác</li>}
+                    </ul>
+                  ) : (
+                    <p>Dự kiến: {subject.planned.join(', ')}</p>
+                  )}
+                </div>
+
+                {hasTools ? (
+                  <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-(--ui-accent-text) pt-1">
+                    Vào môn {subject.name}
+                    <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-(--ui-text-muted) pt-1">Sắp có</span>
+                )}
+              </>
+            );
+
+            return hasTools ? (
+              <a
+                key={subject.id}
+                href={subjectHref(subject.id)}
+                className="ui-card ui-card-interactive p-4 flex flex-col gap-3 min-w-0 group"
+              >
+                {inner}
+              </a>
+            ) : (
+              <article key={subject.id} className="ui-card p-4 flex flex-col gap-3 min-w-0 opacity-85">
+                {inner}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 5. Lưới Công cụ kèm chip lọc theo môn */}
+      <section style={staggerStyle(4)} className="ui-enter flex flex-col gap-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <h2 className="text-lg font-bold text-(--ui-text)">Công cụ</h2>
+          <div role="group" aria-label="Lọc công cụ theo môn học" className="flex items-center gap-2 overflow-x-auto no-scrollbar p-1 -m-1">
+            <button
+              type="button"
+              aria-pressed={subjectFilter === 'all'}
+              onClick={() => setSubjectFilter('all')}
+              className={`min-h-11 px-4 ui-pill border text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                subjectFilter === 'all'
+                  ? 'bg-(--ui-accent) text-(--ui-on-accent) border-(--ui-accent)'
+                  : 'bg-(--ui-surface) text-(--ui-text) border-(--ui-border-strong) hover:bg-(--ui-surface-2)'
+              }`}
+            >
+              Tất cả
+            </button>
+            {subjectsWithTools.map((subject) => {
+              const active = subjectFilter === subject.id;
+              return (
+                <button
+                  key={subject.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSubjectFilter(subject.id)}
+                  className={`min-h-11 px-4 ui-pill border text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-(--ui-accent) text-(--ui-on-accent) border-(--ui-accent)'
+                      : 'bg-(--ui-surface) text-(--ui-text) border-(--ui-border-strong) hover:bg-(--ui-surface-2)'
+                  }`}
+                >
+                  {subject.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {filteredTools.length === 0 ? (
+          <div className="ui-card p-6 flex flex-col items-start gap-3">
+            <p className="text-sm text-(--ui-text-muted)">
+              Môn này chưa có công cụ. Thầy/cô chọn “Tất cả” để xem công cụ khác.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSubjectFilter('all')}
+              className="ui-btn-outline min-h-11 px-4 text-sm font-semibold cursor-pointer"
+            >
+              Tất cả
+            </button>
+          </div>
+        ) : (
+          <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(260px,100%),1fr))]">
+            {filteredTools.map((item, idx) => (
+              <ToolCard key={item.key} item={item} index={idx} />
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   );
 };

@@ -1,71 +1,100 @@
 import React from 'react';
-import { AppHeader } from './AppHeader';
+import { ArrowRight, Clapperboard } from 'lucide-react';
 import { ToolThumb } from './ToolThumb';
-import { homeHref, toolHref } from './router';
-import { SUBJECTS, toolsOf, type SubjectId } from '../tools/registry';
+import { homeHref } from './router';
+import { SUBJECTS, type SubjectId } from '../tools/registry';
+import { buildDashboardItems } from '../utils/dashboardSearch';
 
+const VIDEO_ENABLED = Boolean(import.meta.env.DEV || import.meta.env.VITE_VIDEO_API);
+
+const staggerStyle = (index: number): React.CSSProperties =>
+  ({ '--i': Math.min(index, 8) }) as React.CSSProperties;
+
+/** Nội dung Trang môn học (đặt bên trong DashboardShell) */
 export const SubjectPage: React.FC<{ subjectId: SubjectId }> = ({ subjectId }) => {
   const subject = SUBJECTS.find((s) => s.id === subjectId)!;
+  const items = buildDashboardItems({ videoEnabled: VIDEO_ENABLED }).filter(
+    (item) => item.subjectId === subjectId,
+  );
+
   return (
-    <div className="overflow-y-auto bg-slate-50" style={{ height: 'var(--app-h, 100%)' }}>
-      <AppHeader current={subjectId} />
-      <main className="max-w-[1120px] mx-auto px-4 md:px-8 py-6 md:py-8 flex flex-col gap-6">
-        <div className="flex flex-col gap-1.5">
-          <div className="text-[13px] text-slate-600">
-            <a href={homeHref} className="text-blue-700 hover:underline">Trang chủ</a> / {subject.name}
-          </div>
-          <h1 className="text-3xl font-bold text-slate-900">Công cụ môn {subject.name}</h1>
-        </div>
+    <>
+      <nav aria-label="Đường dẫn" style={staggerStyle(0)} className="ui-enter flex items-center gap-1.5 text-sm text-(--ui-text-muted)">
+        <a href={homeHref} className="text-(--ui-accent-text) hover:underline font-medium min-h-11 inline-flex items-center">
+          Trang chủ
+        </a>
+        <span aria-hidden="true">/</span>
+        <span className="text-(--ui-text) font-medium truncate">{subject.name}</span>
+      </nav>
 
-        <div className="grid gap-5 grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
-          {toolsOf(subjectId).map((t) => (
-            <article key={t.id} className="bg-white border border-slate-200 rounded-3xl p-5 flex flex-col gap-3.5">
-              <div className={`h-44 rounded-xl flex items-center justify-center ${subject.badge}`}>
-                <ToolThumb id={t.id} className="w-56 h-36" />
-              </div>
-              <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
-                {t.name}
-                {t.isNew && <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">Mới</span>}
-              </h2>
-              <p className="flex-1 text-sm leading-relaxed text-slate-600">{t.description}</p>
-              <a href={toolHref(t.id)} className="h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center">
-                Mở công cụ
-              </a>
-            </article>
-          ))}
-          {/* Tạo video là trang riêng (/video/), chỉ hiện khi đã cấu hình máy chủ */}
-          {subjectId === 'toan' && (import.meta.env.DEV || import.meta.env.VITE_VIDEO_API) && (
-            <article className="bg-white border border-slate-200 rounded-3xl p-5 flex flex-col gap-3.5">
-              <div className={`h-44 rounded-xl flex items-center justify-center text-6xl ${subject.badge}`} aria-hidden="true">
-                🎬
-              </div>
-              <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2.5">
-                Video giải Toán
-                <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">Mới</span>
-              </h2>
-              <p className="flex-1 text-sm leading-relaxed text-slate-600">
-                Gõ đề hoặc tải PDF, Word, ảnh chụp; AI soạn lời giải để thầy/cô duyệt rồi dựng video có giọng đọc. Dành cho giáo viên được cấp quyền.
-              </p>
-              <a href="/video/" className="h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-center">
-                Mở công cụ
-              </a>
-            </article>
-          )}
+      <section
+        style={staggerStyle(1)}
+        className={`ui-banner ui-enter ${subject.solid} text-white px-6 lg:px-8 py-6 short:py-4 flex items-center justify-between gap-6`}
+      >
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <h1 className="text-2xl lg:text-3xl short:text-xl font-bold leading-tight">
+            Công cụ môn {subject.name}
+          </h1>
+          <p className="text-sm lg:text-base opacity-95 leading-relaxed max-w-2xl">
+            {subject.description}
+          </p>
         </div>
+        <div className={`hidden sm:flex short:hidden w-24 h-24 ui-control p-2 shrink-0 items-center justify-center ${subject.tint}`}>
+          <img src={subject.art} alt="" className="w-full h-full object-contain" />
+        </div>
+      </section>
 
-        {subject.planned.length > 0 && (
-          <section className="flex flex-col gap-3">
-            <h2 className="text-base font-semibold text-slate-900">Dự kiến bổ sung</h2>
-            <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
-              {subject.planned.map((name) => (
-                <div key={name} className="p-4 rounded-2xl border border-dashed border-slate-400 bg-white text-sm font-semibold text-slate-700">
-                  {name}
-                </div>
-              ))}
+      <section aria-label={`Danh sách công cụ môn ${subject.name}`} className="grid gap-5 grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))]">
+        {items.map((item, idx) => (
+          <article
+            key={item.key}
+            style={staggerStyle(idx + 2)}
+            className="ui-card ui-enter p-5 flex flex-col gap-4 min-w-0"
+          >
+            <div className="h-44 ui-control bg-(--ui-accent-soft) text-(--ui-accent-text) flex items-center justify-center p-4 overflow-hidden">
+              {item.kind === 'tool' ? (
+                <ToolThumb id={item.toolId} className="w-56 h-36" />
+              ) : (
+                <Clapperboard className="w-16 h-16" aria-hidden="true" />
+              )}
             </div>
-          </section>
-        )}
-      </main>
-    </div>
+
+            <h2 className="text-xl font-bold text-(--ui-text) flex items-center flex-wrap gap-2">
+              {item.name}
+              {item.isNew && (
+                <span className="text-xs font-semibold px-2.5 py-0.5 ui-pill bg-(--ui-accent-soft) text-(--ui-accent-text)">
+                  Mới
+                </span>
+              )}
+            </h2>
+
+            <p className="flex-1 text-sm leading-relaxed text-(--ui-text-muted)">
+              {item.description}
+            </p>
+
+            <a
+              href={item.href}
+              className="ui-btn-accent min-h-11 px-4 text-sm font-semibold inline-flex items-center justify-center gap-2"
+            >
+              Mở công cụ
+              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </a>
+          </article>
+        ))}
+      </section>
+
+      {subject.planned.length > 0 && (
+        <section style={staggerStyle(items.length + 2)} className="ui-enter flex flex-col gap-3">
+          <h2 className="text-base font-bold text-(--ui-text)">Dự kiến bổ sung</h2>
+          <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))]">
+            {subject.planned.map((name) => (
+              <div key={name} className="ui-card-dashed p-4 text-sm font-semibold text-(--ui-text-muted)">
+                {name}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   );
 };

@@ -159,3 +159,195 @@
     --tw-shadow-color: rgb(0 0 0 / 0.45);
   }
 }
+
+/* =====================================================================
+   HỆ THỐNG TOKEN KHUNG DASHBOARD (4 MẪU GIAO DIỆN × 2 CHẾ ĐỘ SÁNG/TỐI)
+   Chỉ áp dụng cho khung Dashboard (.ui-shell); không ảnh hưởng công cụ con.
+   ===================================================================== */
+:root, :root[data-template='hoc-thuat'] {
+  --ui-bg-base: #f3f6fc;
+  --ui-surface: #ffffff;
+  --ui-surface-2: #eef2fb;
+  --ui-border: #dbe2f0;
+  --ui-border-strong: #75829f;
+  --ui-text: #0f1b33;
+  --ui-text-muted: #4a5878;
+  --ui-accent: #2450c8;
+  --ui-accent-hover: #1c3fa3;
+  --ui-on-accent: #ffffff;
+  --ui-accent-soft: #e4ecfd;
+  --ui-accent-text: #1d43ad;
+  --ui-hero-from: #1e40af;
+  --ui-hero-to: #3b4fc4;
+  --ui-on-hero: #ffffff;
+  --ui-radius-card: 20px;
+  --ui-radius-control: 12px;
+  --ui-radius-pill: 999px;
+  --ui-card-border-width: 1px;
+  --ui-blur: 10px;
+  --ui-shadow-card: 0 8px 24px -16px #1e3a8a40;
+  --ui-shadow-hover: 0 16px 32px -16px #1e3a8a59;
+  --ui-bg: radial-gradient(900px 420px at 100% 0%, var(--ui-accent-soft), transparent 65%), var(--ui-bg-base);
+}
+
+:root.dark:not([data-template]), :root[data-template='hoc-thuat'].dark {
+  --ui-bg-base: #0b1120;
+  --ui-surface: #141d30;
+  --ui-surface-2: #1c2740;
+  --ui-border: #2a3753;
+  --ui-border-strong: #66769d;
+  --ui-text: #e8eefb;
+  --ui-text-muted: #a7b4d0;
+  --ui-accent: #7aa2ff;
+  --ui-accent-hover: #9cbaff;
+  --ui-on-accent: #0a1430;
+  --ui-accent-soft: #1d2c52;
+  --ui-accent-text: #a9c3ff;
+  --ui-hero-from: #1e3a8a;
+  --ui-hero-to: #312e81;
+  --ui-on-hero: #ffffff;
+  --ui-shadow-card: 0 8px 24px -16px #000000b3;
+  --ui-shadow-hover: 0 16px 32px -14px #000000cc;
+}
+
+:root[data-template='kinh-mo'] {
+  --ui-bg-base: #eef0ff;
+  --ui-surface: #ffffffb8;
+  --ui-surface-2: #eeecffcc;
+  --ui-border: #6366f12e;
+  --ui-border-strong: #76729f;
+  --ui-text: #1b1740;
+  --ui-text-muted: #4b4774;
+  --ui-accent: #5b3fd6;
+  --ui-accent-hover: #4a31b8;
+  --ui-on-accent: #ffffff;
+  --ui-accent-soft: #e9e4ff;
+  --ui-accent-text: #4c32bd;
+  --ui-hero-from: #4f46e5;
+  --ui-hero-to: #7c3aed;
+  --ui-on-hero: #ffffff;
+  --ui-radius-card: 24px;
+  --ui-radius-control: 14px;
+  --ui-radius-pill: 999px;
+  --ui-card-border-width: 1px;
+  --ui-blur: 18px;
+  --ui-shadow-card: 0 12px 32px -18px #4f46e566;
+  --ui-shadow-hover: 0 20px 40px -18px #4f46e580;
+  --ui-bg: radial-gradient(800px 500px at 90% -5%, #a78bfa40, transparent 60%),
+    radial-gradient(700px 500px at 0% 100%, #60a5fa33, transparent 60%),
+    radial-gradient(500px 400px at 45% 45%, #f0abfc1f, transparent 70%),
+    var(--ui-bg-base);
+}
+
+:root[data-template='kinh-mo'].dark {
+  --ui-bg-base: #0d0a22;
+  --ui-surface: #231d4ab3;
+  --ui-surface-2: #342c69b3;
+  --ui-border: #a79bff38;
+  --ui-border-strong: #7d76b8;
+  --ui-text: #eeebff;
+  --ui-text-muted: #bcb6e3;
+  --ui-accent: #a996ff;
+  --ui-accent-hover: #c1b3ff;
+  --ui-on-accent: #160f38;
+  --ui-accent-soft: #2e2566;
+  --ui-accent-text: #c7bbff;
+  --ui-hero-from: #312e81;
+  --ui-hero-to: #5b21b6;
+  --ui-on-hero: #ffffff;
+  --ui-shadow-card: 0 12px 32px -18px #000000cc;
+  --ui-shadow-hover: 0 0 0 1px #a996ff66, 0 20px 40px -18px #000000;
+}
+
+:root[data-template='giay-am'] {
+  --ui-bg-base: #f7f0e1;
+  --ui-surface: #fffaf0;
+  --ui-surface-2: #f1e7d1;
+  --ui-border: #e3d5b8;
+  --ui-border-strong: #8c7a58;
+  --ui-text: #33281a;
+  --ui-text-muted: #64553d;
+  --ui-accent: #a4461c;
+  --ui-accent-hover: #853713;
+  --ui-on-accent: #fff8ee;
+  --ui-accent-soft: #f6e0cd;
+  --ui-accent-text: #8f3b16;
+  --ui-hero-from: #2f5d46;
+  --ui-hero-to: #3f6b3a;
+  --ui-on-hero: #fffaf0;
+  --ui-radius-card: 14px;
+  --ui-radius-control: 10px;
+  --ui-radius-pill: 8px;
+  --ui-card-border-width: 1.5px;
+  --ui-blur: 0px;
+  --ui-shadow-card: 0 2px 0 #8c7a5826;
+  --ui-shadow-hover: 0 8px 18px -10px #5c431f59;
+  --ui-bg: radial-gradient(#8c7a5814 1px, transparent 1px) 0 0 / 18px 18px, var(--ui-bg-base);
+}
+
+:root[data-template='giay-am'].dark {
+  --ui-bg-base: #0f1f1b;
+  --ui-surface: #17302a;
+  --ui-surface-2: #1f3b34;
+  --ui-border: #2e4d44;
+  --ui-border-strong: #668e81;
+  --ui-text: #f1ede0;
+  --ui-text-muted: #b7c4b8;
+  --ui-accent: #f0c674;
+  --ui-accent-hover: #f6d797;
+  --ui-on-accent: #241a06;
+  --ui-accent-soft: #3a3a22;
+  --ui-accent-text: #f3d08c;
+  --ui-hero-from: #1d4034;
+  --ui-hero-to: #24483a;
+  --ui-on-hero: #f7f3e6;
+  --ui-shadow-card: 0 2px 0 #00000059;
+  --ui-shadow-hover: 0 8px 18px -10px #000000b3;
+  --ui-bg: radial-gradient(#f1ede00d 1px, transparent 1px) 0 0 / 18px 18px, var(--ui-bg-base);
+}
+
+:root[data-template='toi-gian'] {
+  --ui-bg-base: #fafafa;
+  --ui-surface: #ffffff;
+  --ui-surface-2: #f2f2f3;
+  --ui-border: #d4d4d8;
+  --ui-border-strong: #71717a;
+  --ui-text: #09090b;
+  --ui-text-muted: #44444c;
+  --ui-accent: #046c4e;
+  --ui-accent-hover: #03543d;
+  --ui-on-accent: #ffffff;
+  --ui-accent-soft: #e3f3ec;
+  --ui-accent-text: #03583f;
+  --ui-hero-from: #18181b;
+  --ui-hero-to: #27272a;
+  --ui-on-hero: #ffffff;
+  --ui-radius-card: 6px;
+  --ui-radius-control: 4px;
+  --ui-radius-pill: 3px;
+  --ui-card-border-width: 1px;
+  --ui-blur: 0px;
+  --ui-shadow-card: none;
+  --ui-shadow-hover: 4px 4px 0 #18181b;
+  --ui-bg: var(--ui-bg-base);
+}
+
+:root[data-template='toi-gian'].dark {
+  --ui-bg-base: #09090b;
+  --ui-surface: #131316;
+  --ui-surface-2: #1d1d21;
+  --ui-border: #34343a;
+  --ui-border-strong: #70707a;
+  --ui-text: #fafafa;
+  --ui-text-muted: #b8b8c0;
+  --ui-accent: #34d399;
+  --ui-accent-hover: #6ee7b7;
+  --ui-on-accent: #022c1e;
+  --ui-accent-soft: #0f2e24;
+  --ui-accent-text: #6ee7b7;
+  --ui-hero-from: #18181b;
+  --ui-hero-to: #27272a;
+  --ui-on-hero: #fafafa;
+  --ui-shadow-card: none;
+  --ui-shadow-hover: 4px 4px 0 #34d399;
+}
